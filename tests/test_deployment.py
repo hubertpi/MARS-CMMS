@@ -2,6 +2,7 @@ import http.client
 import json
 from pathlib import Path
 import io
+import re
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -158,17 +159,40 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual((status, hdr["Location"]), (303, prefix + "/login"))
         self.assertEqual(hdr["X-Frame-Options"], "SAMEORIGIN")
         self.assertIn("frame-ancestors 'self'", hdr["Content-Security-Policy"])
-        _, _, login = self.ingress_request("GET", "/login")
+        _, challenge_headers, login = self.ingress_request("GET", "/login")
         for url in ("/login", "/styles.css", "/mars-icon.png?v=1", "/favicon.png?v=1"):
             self.assertIn((prefix+url).encode(), login)
         self.assertEqual(self.ingress_request("GET", "/api/v1/state")[0], 401)
         form = {"Content-Type": "application/x-www-form-urlencoded"}
         password = b"password=only-a-test-password"
-        for bad in ({"Origin": "https://other.invalid"}, {"Origin": "null"},
-                    {"Origin": "http://remote.example.invalid"}, {"Origin": origin, "Sec-Fetch-Site": "cross-site"},
-                    {"Referer": origin + "/config"}, {}):
-            self.assertEqual(self.ingress_request("POST", "/login", password, {**form, **bad})[0], 403)
-        status, hdr, _ = self.ingress_request("POST", "/login", password, {**form, "Origin": origin})
+        challenge = challenge_headers["Set-Cookie"]
+        self.assertIn("mars_ingress_login=", challenge)
+        self.assertIn(f"Path={prefix}/", challenge)
+        self.assertIn("HttpOnly", challenge)
+        self.assertIn("SameSite=Strict", challenge)
+        self.assertIn("Secure", challenge)
+        login_cookie = challenge.split(";")[0]
+        proof = re.search(rb'name="csrf" value="([0-9a-f]{64})"', login).group(1)
+        signed_password = password + b"&csrf=" + proof
+        # A valid origin alone cannot compensate for a missing, wrong or
+        # different browser's challenge. Explicit non-same-origin metadata
+        # must be rejected even with the correct signed challenge.
+        for body, header in [
+            (password, {"Cookie": login_cookie, "Origin": origin}),
+            (signed_password, {"Origin": origin}),
+            (signed_password + b"0", {"Cookie": login_cookie, "Origin": origin}),
+            (signed_password, {"Cookie": "mars_ingress_login=invalid", "Origin": origin}),
+            (signed_password, {"Cookie": login_cookie, "Sec-Fetch-Site": "cross-site"}),
+            (signed_password, {"Cookie": login_cookie, "Sec-Fetch-Site": "same-site"}),
+            (signed_password, {"Cookie": login_cookie, "X-Ingress-Path": "/api/hassio_ingress/different"}),
+        ]:
+            self.assertEqual(self.ingress_request("POST", "/login", body, {**form, **header})[0], 403)
+        # A legitimate login through a tunnel can have a rewritten upstream
+        # host, protocol and a null/missing Origin.
+        proxy = {"X-Forwarded-Host": "internal-cloud.invalid:8123", "X-Forwarded-Proto": "http"}
+        status, hdr, _ = self.ingress_request("POST", "/login", signed_password,
+            {**form, **proxy, "Cookie": login_cookie, "Origin": "null",
+             "Referer": origin+prefix+"/login", "Sec-Fetch-Site": "same-origin"})
         self.assertEqual((status, hdr["Location"]), (303, prefix+"/"))
         cookie = hdr["Set-Cookie"]
         self.assertIn("mars_ingress_session=", cookie)
@@ -176,27 +200,47 @@ class HTTPTests(unittest.TestCase):
         self.assertIn("Secure", cookie)
         self.assertIn("HttpOnly", cookie)
         session = {"Cookie": cookie.split(";")[0]}
-        status, _, page = self.ingress_request("GET", "/", headers=session)
+        status, _, page = self.ingress_request("GET", "/", headers={**session, **proxy})
         self.assertEqual(status, 200)
         self.assertIn(f'name="mars-base-path" content="{prefix}"'.encode(), page)
+        session_proof = re.search(rb'name="mars-csrf" content="([0-9a-f]{64})"', page).group(1).decode()
         status, _, body = self.ingress_request("GET", "/api/v1/state", headers=session)
         self.assertEqual(status, 200)
         packet = json.loads(body)
         packet["state"]["settings"]["company"] = "Ingress test"
         payload = json.dumps({"revision": packet["revision"], "state": packet["state"]}).encode()
-        write = {**session, "Origin": origin, "X-MARS-Request": "1", "Content-Type": "application/json"}
-        self.assertEqual(self.ingress_request("PUT", "/api/v1/state", payload, {**write, "Origin":"https://other.invalid"})[0], 403)
-        self.assertEqual(self.ingress_request("PUT", "/api/v1/state", payload, write)[0], 200)
-        status, hdr, _ = self.ingress_request("POST", "/api/v1/logout", headers=write)
+        write = {**session, **proxy, "X-MARS-Request": "1", "Content-Type": "application/json"}
+        for bad in ({}, {"X-MARS-CSRF": "0"*64}, {"X-MARS-CSRF": proof.decode()},
+                    {"X-MARS-CSRF": session_proof, "Sec-Fetch-Site": "cross-site"},
+                    {"X-MARS-CSRF": session_proof, "Sec-Fetch-Site": "same-site"},
+                    {"X-MARS-CSRF": session_proof, "X-Ingress-Path": "/api/hassio_ingress/different"}):
+            self.assertEqual(self.ingress_request("PUT", "/api/v1/state", payload, {**write, **bad})[0], 403)
+            self.assertEqual(self.ingress_request("POST", "/api/v1/logout", headers={**write, **bad})[0], 403)
+        # A stolen/replayed signed token from a different live MARS session is
+        # not sufficient to write with this session's credential.
+        other_session = {"Cookie": "mars_ingress_session=" + self.server.store.create_session()}
+        self.assertEqual(self.ingress_request("PUT", "/api/v1/state", payload,
+                         {**write, **other_session, "X-MARS-CSRF": session_proof})[0], 403)
+        # Even if proxy strips Origin and Fetch Metadata, signed session proof is required.
+        valid = {**write, "X-MARS-CSRF": session_proof}
+        self.assertEqual(self.ingress_request("PUT", "/api/v1/state", payload, valid)[0], 200)
+        status, hdr, _ = self.ingress_request("POST", "/api/v1/logout", headers=valid)
         self.assertEqual(status, 200)
         self.assertIn(f"Path={prefix}/", hdr["Set-Cookie"])
         self.assertIn("Max-Age=0", hdr["Set-Cookie"])
         self.assertEqual(self.ingress_request("GET", "/api/v1/state", headers=session)[0], 401)
-        # An HTTPS browser can still sign in if the tunnel was terminated before HA Core.
-        status, hdr, _ = self.ingress_request("POST", "/login", password,
-             {**form, "X-Forwarded-Proto": "http", "Referer": origin+prefix+"/login"})
-        self.assertEqual(status, 303)
-        self.assertIn("Secure", hdr["Set-Cookie"])
+
+    def test_ingress_challenge_without_origin_metadata(self):
+        # Test the original HTTPS host mismatch as well as an older browser
+        # or proxy that omits both source headers.
+        for origin_headers in ({"Origin": "https://public.remote.example.invalid", "Sec-Fetch-Site": "same-origin"}, {}):
+            _, hdr, page = self.ingress_request("GET", "/login")
+            cookie = hdr["Set-Cookie"].split(";")[0]
+            proof = re.search(rb'name="csrf" value="([0-9a-f]{64})"', page).group(1)
+            body = b"password=only-a-test-password&csrf="+proof
+            status, _, _ = self.ingress_request("POST", "/login", body,
+                {"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded", **origin_headers})
+            self.assertEqual(status, 303)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 — Ingress sign-in hotfix
+
+- Use browser-bound, signed login challenges and session-bound request tokens on the Supervisor-only listener instead of depending on a proxy-rewritten public hostname.
+- Reject cross-site and same-site cross-origin mutations, preserve the direct LAN origin checks, and show a recoverable sign-in error.
+- Regression-test HTTPS Ingress with a rewritten upstream host and missing origin metadata.
+
 ## 0.13.0 — Home Assistant Ingress
 
 - Open MARS in the Home Assistant sidebar and via Home Assistant Link (Nabu Casa) remote access.

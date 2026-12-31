@@ -36,8 +36,10 @@ class Proxy(BaseHTTPRequestHandler):
         exclude = {"connection", "transfer-encoding", "content-length", "accept-encoding",
                    "x-ingress-path", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-prefix"}
         headers = {k: v for k, v in self.headers.items() if k.lower() not in exclude}
+        # Reproduce cloud termination: the internal forwarded authority differs
+        # from the browser's HTTPS origin. Keep scheme HTTPS to test Secure cookies.
         headers.update({"X-Ingress-Path": PREFIX, "X-Forwarded-Prefix": PREFIX,
-                        "X-Forwarded-Host": self.headers["Host"], "X-Forwarded-Proto": "https"})
+                        "X-Forwarded-Host": "homeassistant.internal:8123", "X-Forwarded-Proto": "https"})
         conn = http.client.HTTPConnection(UPSTREAM, 8099, timeout=20)
         try:
             conn.request(self.command, inner, body=body, headers=headers)
