@@ -58,6 +58,13 @@ def addon_environment(options, data_root=Path("/data")):
         "MARS_HOST": "0.0.0.0",
         "MARS_PORT": "8787",
         "MARS_INGRESS_PORT": "8099",
+        "MARS_SMTP_HOST": str(options.get("smtp_host","")),
+        "MARS_SMTP_PORT": str(options.get("smtp_port",587)),
+        "MARS_SMTP_TLS": str(options.get("smtp_tls","starttls")),
+        "MARS_SMTP_USERNAME": str(options.get("smtp_username","")),
+        "MARS_SMTP_PASSWORD": str(options.get("smtp_password","")),
+        "MARS_SMTP_FROM": str(options.get("smtp_from","")),
+        "MARS_METER_TOKEN": str(options.get("meter_token","")),
     }
 
 

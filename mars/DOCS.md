@@ -9,7 +9,7 @@
    - **time_zone**: operational timezone (default America/Chicago); used for work order due dates and completions.
    - **demo_data**: leave enabled for fictional records; set to false *before first startup* for a blank test workspace. Changing it afterwards does not reset existing records.
 3. Save the configuration, then start the app.
-4. Select **Open Web UI**, or enable **Show in sidebar** and select MARS in Home Assistant. Sign in with your MARS password when prompted. Direct LAN browser access is still available at `http://<HA-IP>:8787/`. If port 8787 conflicts, choose another external port in the app Network configuration; the internal port remains 8787.
+4. Select **Open Web UI**, or enable **Show in sidebar** and select MARS in Home Assistant. Sign in as username **admin** with your MARS password when prompted. Use Settings → Users & groups to create named accounts. Direct LAN browser access is still available at `http://<HA-IP>:8787/`. If port 8787 conflicts, choose another external port in the app Network configuration; the internal port remains 8787.
 
 ## Remote access via HA Link (Nabu Casa)
 
@@ -21,8 +21,16 @@ Direct access does not require a Home Assistant account. If it reports an unreco
 
 The SQLite database is in the app's private `/data/mars/` directory, independent of the Home Assistant Recorder database. The app requests stopped-service (cold) backups so the data directory and SQLite WAL files are backed up consistently. Include MARS in Home Assistant backups, keep copies off the host and perform a restore test before trusting actual records. Do not delete the app when updating: install the new version in place. The standalone Docker version uses the same database format.
 
+## Optional workflow configuration
+
+- **SMTP**: configure smtp_host, smtp_port, smtp_tls (starttls/ssl), smtp_username, smtp_password and smtp_from in the app Configuration tab. In MARS Settings → Purchase request email, set the recipients and direct MARS base URL. Test with a fictional request first. The email explicitly lists cases/packs and total stock units.
+- **Direct acknowledgement and request pages**: HA Ingress requires a Home Assistant sign-in. Use a direct MARS URL accessible on the company network (HTTPS reverse proxy recommended) for sign-in-free acknowledgement links and the optional /request portal. Do not expose port 8787 publicly.
+- **Meter readings**: set an optional 24+ character meter_token to enable the authenticated direct LAN meter API. See the [operational guide](../docs/operational-release.md).
+- **Schedules**: edit and enable existing schedules after reviewing their rules. Enabled schedules are checked every 30 seconds with no browser open. New and copied schedules should be reviewed before enabling automatic generation.
+- **Migration**: use Settings → Import records, starting with an empty test installation and an authorized export. Keep demo/test records separate from production.
+
 ## Development limitations
 
-The current preview uses an administrator gate, not individual accounts or genuine role permissions. Restrict direct HTTP access to trusted test clients, never forward the port publicly, and use fictional records for testing through Ingress. Image files, automated scheduling, purchase email links, role authorization and production deployment validation still require further work. Ingress is admin-only in HA while MARS account management is being developed.
+MARS is still an experimental application. Named roles and attachment/schedule/purchase services have automated tests, but the live SMTP service, actual export mapping, restore drill and multi-user acceptance must be tested on your installation. Keep direct HTTP limited to trusted test clients. HA Ingress remains admin-only at the HA layer; ordinary MARS staff should access the direct application interface.
 
 For a private Git repository, copy the **mars** folder into your Supervisor local app/add-on directory using a trusted local checkout. No GitHub token should be committed to configuration or put into a URL.

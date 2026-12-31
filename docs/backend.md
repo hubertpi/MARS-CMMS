@@ -1,4 +1,6 @@
-# v0.11 development backend
+# Backend design history
+
+For current v0.14 capabilities and configuration, see [operational release](operational-release.md). The sections below document earlier milestones and their original limitations; v0.14 supersedes the single administrator and browser-only role/schedule/attachment descriptions.
 
 ## Why SQLite first?
 

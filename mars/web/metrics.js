@@ -26,11 +26,19 @@
           c?.unplannedDowntime===true && mins(c?.downtimeMinutes)>0?c.downtimeMinutes:null;
         out.push({taskId:t.id,day:r.completed,assetId:c && Object.hasOwn(c,'assetId')?c.assetId:(t.assetId??null),
           assetName:c?.assetName||t.asset||'',loc:ctx?.loc??t.loc,type:ctx?.type??t.type,cat:ctx?.cat??t.cat,
-          assigned:ctx?.assigned??t.assigned,due:validDay(ctx?.due)?ctx.due:null,
+          assigned:ctx?.assigned??t.assigned,performer:c?.performedBy??null,laborEntries:c?.laborEntries||[],laborRate:mins(c?.laborRate),externalCost:mins(c?.externalCost),downtimeStart:c?.downtimeStart||null,downtimeEnd:c?.downtimeEnd||null,due:validDay(ctx?.due)?ctx.due:null,
           created:validDay(ctx?.created)?ctx.created:null,labor,downtime,notes:c?.notes||''});
       }
     }
     return out;
+  }
+  function median(values){if(!values.length)return null;const a=[...values].sort((x,y)=>x-y),i=Math.floor(a.length/2);return a.length%2?a[i]:(a[i-1]+a[i])/2}
+  function outageUnion(records) {
+    const intervals=records.filter(x=>x.downtime>0).map(x=>[Date.parse(x.downtimeStart),Date.parse(x.downtimeEnd)]);
+    if(intervals.some(([a,b])=>!Number.isFinite(a)||!Number.isFinite(b)||b<=a))return null;
+    const merged=[];
+    for(const [a,b] of intervals.sort((x,y)=>x[0]-y[0])){const last=merged.at(-1);if(last&&a<=last[1])last[1]=Math.max(b,last[1]);else merged.push([a,b])}
+    return {minutes:merged.reduce((n,[a,b])=>n+(b-a)/60000,0),incidents:merged.length}
   }
   function totals(records) {
     const tracked=records.filter(x=>x.downtime!==null);
@@ -48,6 +56,10 @@
       onTimeCount:due.filter(x=>x.day<=x.due).length,dueCount:due.length,
       onTimePct:rate(due.filter(x=>x.day<=x.due).length,due.length),
       averageCloseDays:withLead.length?withLead.reduce((n,x)=>n+(Date.parse(x.day)-Date.parse(x.created))/DAY,0)/withLead.length:null,
+      medianCloseDays:median(withLead.map(x=>(Date.parse(x.day)-Date.parse(x.created))/DAY)),
+      meanLaborMinutes:labor.length?sum(labor,'labor')/labor.length:null,
+      laborCost:records.reduce((n,x)=>{const entries=x.laborEntries||[];const logged=entries.reduce((a,e)=>a+(mins(e.minutes)??0),0);return n+entries.reduce((a,e)=>a+(mins(e.minutes)??0)*(mins(e.rate)??0)/60,0)+Math.max(0,(x.labor??0)-logged)*(x.laborRate??0)/60},0),
+      externalCost:sum(records,'externalCost'),
       closeDateCount:withLead.length};
   }
   function assetReliability(asset,records,from,to) {
@@ -61,13 +73,14 @@
     const covered=records.filter(x=>inPeriod(x.day,start,to));
     const t=totals(covered);
     const expected=((Date.parse(to)-Date.parse(start))/DAY+1)*weekly*60/7;
+    const exact=outageUnion(covered),downtime=exact?exact.minutes:t.downtimeMinutes,incidentCount=exact?exact.incidents:t.incidents;
     const base={...result,coverageFrom:start,coverageTo:to,scheduledMinutes:expected,
-      reliabilityIncidents:t.incidents,mttrProxyMinutes:t.averageDowntimeMinutes};
+      reliabilityIncidents:incidentCount,mttrProxyMinutes:incidentCount?downtime/incidentCount:null,overlapAdjusted:exact!==null};
     if(t.downtimeCount!==t.completions)return {...base,reason:'Some covered completions lack downtime records.'};
-    if(t.downtimeMinutes>expected)return {...base,reason:'Logged downtime exceeds estimated scheduled hours.'};
-    const uptime=expected-t.downtimeMinutes;
+    if(downtime>expected)return {...base,reason:'Logged downtime exceeds estimated scheduled hours.'};
+    const uptime=expected-downtime;
     return {...base,uptimeMinutes:uptime,availabilityPct:rate(uptime,expected),
-      mtbfMinutes:t.incidents?uptime/t.incidents:null,reason:''};
+      mtbfMinutes:incidentCount?uptime/incidentCount:null,reason:''};
   }
   function report(state,{from,to,loc='All buildings',today=to,warning=3}={}) {
     if(!validDay(from)||!validDay(to)||from>to)throw new Error('Invalid reporting period');
@@ -91,21 +104,34 @@
     const expected=sum(eligible,'scheduledMinutes'),uptime=sum(eligible,'uptimeMinutes');
     const inventory=state.inventory.filter(matches);
     const unitCost=i=>mins(i.price)>0 && mins(i.pack)>0 ? i.price/i.pack:null;
-    const usage=state.tasks.flatMap(t=>(t.used||[]).map(u=>({...u,loc:u.loc??t.loc}))).filter(matches);
+    const usage=state.tasks.flatMap(t=>[...(t.used||[]).map(u=>({...u,loc:u.loc??t.loc})),...(t.returns||[]).map(u=>({...u,returned:true,loc:u.loc??t.loc}))]).filter(matches);
     const datedUsage=usage.filter(u=>inPeriod(u.usedDate,from,to));
+    const durations={};
+    for(const task of work){
+      const events=(task.statusEvents||[]).filter(x=>Number.isFinite(Date.parse(x.at))).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+      for(let i=0;i<events.length;i++){
+        const ev=events[i];if(!ev.to||ev.to==='Completed')continue;
+        const a=Math.max(Date.parse(ev.at),Date.parse(from)),b=Math.min(i+1<events.length?Date.parse(events[i+1].at):Date.now(),Date.parse(to)+DAY);
+        if(b>a)(durations[ev.to]??=[]).push((b-a)/60000)
+      }
+    }
+    const byStatus=Object.entries(durations).map(([label,values])=>({label,count:values.length,mean:values.reduce((a,b)=>a+b,0)/values.length,median:median(values)}));
+    const people=new Map();
+    for(const x of selected){let logged=0;for(const entry of x.laborEntries){const name=entry.actor||'Unspecified';const row=people.get(name)||{name,minutes:0,completions:0};row.minutes+=entry.minutes||0;logged+=entry.minutes||0;people.set(name,row)}const name=x.performer||'Unspecified',row=people.get(name)||{name,minutes:0,completions:0};row.minutes+=Math.max(0,(x.labor??0)-logged);row.completions++;people.set(name,row)}
+    const receiptEvents=state.prs.filter(matches).flatMap(p=>p.receiptHistory||[]).filter(x=>inPeriod(String(x.at).slice(0,10),from,to));
     const request=state.prs.filter(p=>matches(p)&&inPeriod(p.date,from,to));
     return {from,to,work:{open:active.length,held:active.filter(held).length,
         overdue:due.filter(t=>t.due<today).length,dueSoon:due.filter(t=>t.due>=today&&t.due<=shiftDay(today,warning)).length,
         inProgress:active.filter(t=>t.status==='In progress'&&!held(t)).length,
         created:work.filter(t=>inPeriod(t.created,from,to)).length,completedNow:work.filter(t=>t.status==='Completed'&&inPeriod(t.completed,from,to)).length},
-      ...totals(selected),byType:groups('type'),byCategory:groups('cat'),byAssignee:groups('assigned'),assets,
+      ...totals(selected),byStatus,byPerformer:[...people.values()],byLocation:groups('loc'),receiptEvents:receiptEvents.length,receiptValue:receiptEvents.reduce((n,x)=>n+(x.purchaseQty||0)*(x.unitCost||0),0),byType:groups('type'),byCategory:groups('cat'),byAssignee:groups('assigned'),assets,
       fleet:{covered:eligible.length,total:assets.length,scheduledMinutes:expected||null,uptimeMinutes:eligible.length?uptime:null,availabilityPct:rate(uptime,expected),downtimePct:rate(expected-uptime,expected),meanUptimeMinutes:eligible.length?uptime/eligible.length:null},
       inventory:{items:inventory.length,low:inventory.filter(i=>i.min>0&&i.qty<i.min).length,
         estimatedStockValue:inventory.reduce((n,i)=>n+(unitCost(i)??0)*i.qty,0),
         pricedItems:inventory.filter(i=>unitCost(i)!==null).length,
         usageEntries:datedUsage.length,undatedUsage:usage.filter(u=>!validDay(u.usedDate)).length,
         pricedUsage:datedUsage.filter(u=>mins(u.unitCost)!==null).length,
-        estimatedUsageValue:datedUsage.reduce((n,u)=>n+(mins(u.unitCost)??0)*(mins(u.qty)??0),0)},
+        estimatedUsageValue:datedUsage.reduce((n,u)=>n+(u.returned?-1:1)*(mins(u.unitCost)??0)*(mins(u.qty)??0),0)},
       purchases:{requests:request.length,active:state.prs.filter(p=>matches(p)&&!['Received','Cancelled'].includes(p.status)).length,
         received:request.filter(p=>p.status==='Received').length,
         estimatedRequestedValue:request.filter(p=>p.status!=='Cancelled').flatMap(p=>p.lines||[]).reduce((n,l)=>n+(mins(l.qty)??0)*(mins(l.price)??0),0)}};

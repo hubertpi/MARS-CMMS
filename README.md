@@ -2,7 +2,7 @@
 
 A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.13.1 — experimental, persistent development preview, not yet production-ready.**
+**Status: v0.14.0 — experimental, persistent development preview, not yet production-ready.**
 
 ## Run on a test PC
 
@@ -28,7 +28,7 @@ docker compose up --build -d
 
 Open **http://localhost:8787** and sign in. The database is stored in the `mars-data` Docker volume. Only fictional demo data is initialized by default, and only on a new database. Set `MARS_DEMO_DATA=0` before first startup to initialize an empty development workspace.
 
-The supplied Compose file binds to localhost, not your LAN. Do not store production records or expose this development server to the internet. Real user/role permissions, TLS deployment, record-level API operations and a production attachment store are future milestones.
+The supplied Compose file binds to localhost, not your LAN. Do not store production records or expose this development server to the internet. Named accounts, scoped record operations and attachments are available. Direct LAN TLS and production acceptance testing remain prerequisites.
 
 ### Python development (no Docker)
 
@@ -48,21 +48,19 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory mars/web
 
 The static UI uses the original browser-local demo storage and never silently imports it into the shared database.
 
-## What works in v0.13
+## What works in v0.14
 
-- Reports: date/building filters, per-asset logged downtime, labor, on-time completion, estimated uptime/availability/MTBF with optional operating-hours settings, work breakdown and estimated inventory/purchase values. Measurements are persisted, aggregates are calculated when viewed.
+- Local manager, technician, janitorial, purchaser and requester accounts with server-enforced scope, individual preferences and editable comments with revision history. Sign in as **admin** with the existing configured password for recovery and initial account creation.
+- Calendar and meter-driven scheduling, enabled individually, with server-side duplicate prevention, fixed-date or completion-relative recurrence, lead time, copied procedures and planned materials.
+- Photos and PDFs (up to 10 MB), persisted separately from record snapshots in SQLite so the online backup includes files.
+- Parts, lubricants, supplies, stock movements and cycle counts, transfers, usage and returns, purchase pack conversions and optional replenishment tasks/drafts.
+- Purchase request SMTP email with scoped order and partial receipt confirmation links, and an optional public work-request form. No ERP purchase-order accounting.
+- On-demand reliability, workload, status-duration, labor and estimated maintenance-cost reports; CSV export and reviewable JSON/CSV import.
+- Existing direct LAN and Home Assistant Ingress routes, cold backups, revision conflict detection and simple hold/completion behavior.
 
-- v0.8 work order, asset, scheduled task, inventory, purchase-request and record-local metadata UI.
-- Shared SQLite record tables, transaction commits, and revision-based stale-write rejection.
-- Record change history (before/after documents); a single administrator password gate for local development. Role preview is **not** access control.
-- Browser-local preferences, visible save status, safe retry/refresh/export of unsaved edits after errors.
-- SQLite online backup, including transactionally committed data.
-- On-hold tasks have blank due dates and resume due today; completion acknowledgements record labor, downtime, asset choice and notes.
-- Shared Docker/Home Assistant app packaging; independent password-protected web UI, HA Ingress for local and HA Link remote access, HA cold backup and health watchdog.
+See the [v0.14 operating guide and acceptance checklist](docs/operational-release.md) for configuration, limitations and migration. The direct application port uses plain HTTP by default. Restrict it to a trusted test network; never port-forward it. Use HTTPS for production. No live company records until acceptance testing and restore drills are complete.
 
-The direct application port uses plain HTTP by default. Restrict it to a trusted test network and never forward it publicly. HA Ingress and the direct LAN listener share the same database; the Ingress port is private and only accepts Supervisor connections. No production records until role permissions, backup restore drills, and real attachment storage have been verified.
-
-See [requirements and roadmap](docs/requirements.md), [backend design and deployment limitations](docs/backend.md), and [prototype changelog](docs/prototype-changelog.md).
+See [requirements and roadmap](docs/requirements.md), [functional gap audit](docs/functional-gap-audit.md) and [backend design](docs/backend.md).
 
 ## Tests
 
