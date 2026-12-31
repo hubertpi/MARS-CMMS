@@ -99,7 +99,7 @@
         inProgress:active.filter(t=>t.status==='In progress'&&!held(t)).length,
         created:work.filter(t=>inPeriod(t.created,from,to)).length,completedNow:work.filter(t=>t.status==='Completed'&&inPeriod(t.completed,from,to)).length},
       ...totals(selected),byType:groups('type'),byCategory:groups('cat'),byAssignee:groups('assigned'),assets,
-      fleet:{covered:eligible.length,total:assets.length,scheduledMinutes:expected||null,uptimeMinutes:eligible.length?uptime:null,availabilityPct:rate(uptime,expected)},
+      fleet:{covered:eligible.length,total:assets.length,scheduledMinutes:expected||null,uptimeMinutes:eligible.length?uptime:null,availabilityPct:rate(uptime,expected),downtimePct:rate(expected-uptime,expected),meanUptimeMinutes:eligible.length?uptime/eligible.length:null},
       inventory:{items:inventory.length,low:inventory.filter(i=>i.min>0&&i.qty<i.min).length,
         estimatedStockValue:inventory.reduce((n,i)=>n+(unitCost(i)??0)*i.qty,0),
         pricedItems:inventory.filter(i=>unitCost(i)!==null).length,

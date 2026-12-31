@@ -24,7 +24,7 @@ near(r.averageDowntimeMinutes,90);
 const a=r.assets.find(x=>x.id===1);
 near(a.scheduledMinutes,4200);near(a.uptimeMinutes,4020);near(a.availabilityPct,4020/4200*100);near(a.mtbfMinutes,2010);
 assert(r.assets.find(x=>x.id===2).availabilityPct===null);
-assert(r.fleet.covered===1&&r.fleet.total===2);
+assert(r.fleet.covered===1&&r.fleet.total===2);near(r.fleet.downtimePct,180/4200*100);near(r.fleet.meanUptimeMinutes,4020);
 near(r.inventory.estimatedStockValue,120);near(r.inventory.estimatedUsageValue,6);
 assert(r.inventory.undatedUsage===1&&r.purchases.estimatedRequestedValue===80);
 state.tasks.push(task(7,{completion:null}));

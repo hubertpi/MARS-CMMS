@@ -121,6 +121,8 @@ with webdriver.Chrome(service=service, options=options) as browser:
                    and t["completion"]["laborMinutes"] == 20 and t["completion"]["downtimeMinutes"] == 10)
     assert task_is(lambda t,p: t["completion"]["reportContext"]["loc"] == "Building 2")
     browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="closeDrawer"]').click()
+    if browser.execute_script("return window.matchMedia('(max-width:820px)').matches"):
+        browser.find_element(By.CSS_SELECTOR, "button.menu-toggle").click()
     browser.find_element(By.CSS_SELECTOR, 'button[data-action="nav:reports"]').click()
     wait.until(lambda d: d.find_element(By.ID, "reportDays"))
     assert "Equipment reliability" in browser.find_element(By.CSS_SELECTOR, ".content").text
