@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 — Home Assistant Ingress
+
+- Open MARS in the Home Assistant sidebar and via Home Assistant Link (Nabu Casa) remote access.
+- Separate Supervisor-only Ingress listener, path-aware API and login URLs, scoped session cookies, and same-origin iframe support. MARS's own password is still required.
+- Preserve standalone and direct LAN access and the existing SQLite database.
+- Add proxy security regression tests and an HTTPS Ingress iframe workflow test.
+
 ## 0.12.1 — application identity
 
 - Original MARS app icon, Home Assistant store icon and detail-page logo, browser favicon, Apple touch icon, login branding, and default sidebar brand.

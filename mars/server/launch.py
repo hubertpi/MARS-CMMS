@@ -57,6 +57,7 @@ def addon_environment(options, data_root=Path("/data")):
         "MARS_DATA_DIR": str(data_root / "mars"),
         "MARS_HOST": "0.0.0.0",
         "MARS_PORT": "8787",
+        "MARS_INGRESS_PORT": "8099",
     }
 
 
@@ -93,6 +94,7 @@ def launch():
         os.environ.pop("MARS_SECURE_COOKIE", None)
     else:
         os.environ["MARS_ALLOWED_HOSTS"] = hosts(os.getenv("MARS_ALLOWED_HOSTS", "localhost,127.0.0.1"))
+        os.environ.pop("MARS_INGRESS_PORT", None)
     prepare_data(os.environ.get("MARS_DATA_DIR", "/data"), addon=addon)
     print(f"MARS deployment: {deployment}; database directory ready; web port {os.getenv('MARS_PORT', '8787')}.", flush=True)
     main([])

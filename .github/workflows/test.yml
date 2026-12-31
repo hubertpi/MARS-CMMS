@@ -37,16 +37,29 @@ jobs:
           "$RUNNER_TEMP/mars-browser/bin/python" tests/smoke_browser.py
           docker restart mars-ci
           python3 tests/smoke_http.py --verify-persisted
-      - name: Home Assistant options and data-layout smoke test
+      - name: Home Assistant options, private Ingress and HTTPS iframe smoke test
         shell: bash
         run: |
           set -euo pipefail
           export MARS_SMOKE_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"
-          trap 'docker logs mars-ha-ci || true; docker rm -f mars-ha-ci || true; docker volume rm mars-ha-ci-data || true' EXIT
+          trap 'docker logs mars-ha-ci || true; docker logs mars-ha-proxy-ci || true; docker rm -f mars-ha-proxy-ci mars-ha-ci || true; docker network rm mars-ha-ingress-ci || true; docker volume rm mars-ha-ci-data || true' EXIT
           docker volume create mars-ha-ci-data
+          docker network create --subnet 172.30.32.0/23 mars-ha-ingress-ci
           docker run --rm -v mars-ha-ci-data:/data -e MARS_SMOKE_PASSWORD --entrypoint python mars-test:ci -c 'import json,os; from pathlib import Path; p=Path("/data/options.json"); p.write_text(json.dumps(dict(admin_password=os.environ["MARS_SMOKE_PASSWORD"],allowed_hosts="127.0.0.1",demo_data=True))); p.chmod(0o600)'
-          docker run -d --name mars-ha-ci --init -p 127.0.0.1:8787:8787 -v mars-ha-ci-data:/data -e MARS_DEPLOYMENT=home-assistant mars-test:ci
+          docker run -d --name mars-ha-ci --init --network mars-ha-ingress-ci --ip 172.30.32.3 -p 127.0.0.1:8787:8787 -v mars-ha-ci-data:/data -e MARS_DEPLOYMENT=home-assistant mars-test:ci
           python3 tests/smoke_http.py
           docker exec mars-ha-ci python -c 'from pathlib import Path; p=Path("/data/mars/mars.sqlite3"); assert p.is_file() and p.stat().st_uid==10001; assert Path("/data/options.json").stat().st_uid==0'
+          # A different internal-network peer cannot bypass the trusted Supervisor source check.
+          docker run --rm --network mars-ha-ingress-ci --ip 172.30.32.4 --entrypoint python mars-test:ci -c 'import http.client; c=http.client.HTTPConnection("172.30.32.3",8099); c.request("GET","/",headers={"X-Ingress-Path":"/api/hassio_ingress/mars-ci-test-token","X-Forwarded-Host":"remote.example.invalid","X-Forwarded-Proto":"https"}); assert c.getresponse().status == 403'
+          mkdir -p "$RUNNER_TEMP/mars-ingress-fixture"
+          cp tests/ingress_proxy.py "$RUNNER_TEMP/mars-ingress-fixture/"
+          openssl req -newkey rsa:2048 -x509 -sha256 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1,DNS:localhost' -keyout "$RUNNER_TEMP/mars-ingress-fixture/key.pem" -out "$RUNNER_TEMP/mars-ingress-fixture/cert.pem"
+          docker run -d --name mars-ha-proxy-ci --network mars-ha-ingress-ci --ip 172.30.32.2 -p 127.0.0.1:8443:8443 -v "$RUNNER_TEMP/mars-ingress-fixture:/fixture:ro" --entrypoint python mars-test:ci /fixture/ingress_proxy.py
+          for n in $(seq 1 30); do
+            if curl -kfsS --max-time 2 https://127.0.0.1:8443/api/hassio_ingress/mars-ci-test-token/healthz; then break; fi
+            sleep 1
+          done
+          curl -kfsS --max-time 4 https://127.0.0.1:8443/api/hassio_ingress/mars-ci-test-token/healthz
+          MARS_SMOKE_URL=https://127.0.0.1:8443/api/hassio_ingress/mars-ci-test-token MARS_SMOKE_FRAME_URL=https://127.0.0.1:8443/ "$RUNNER_TEMP/mars-browser/bin/python" tests/smoke_browser.py
           docker restart mars-ha-ci
-          python3 tests/smoke_http.py --verify-persisted
+          python3 tests/smoke_http.py --verify-persisted --verify-ingress-save

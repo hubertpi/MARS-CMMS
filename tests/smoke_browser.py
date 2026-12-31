@@ -7,36 +7,57 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait, Select
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.action_chains import ActionChains
 
 base = os.getenv("MARS_SMOKE_URL", "http://127.0.0.1:8787")
+frame_url = os.getenv("MARS_SMOKE_FRAME_URL")
 options = Options()
 options.add_argument("--headless=new")
 options.add_argument("--no-sandbox")
 options.add_argument("--disable-dev-shm-usage")
+if frame_url:
+    # Only the CI HTTPS proxy uses a temporary self-signed certificate.
+    options.add_argument("--ignore-certificate-errors")
+    options.add_argument("--window-size=1280,900")
 binary = shutil.which("google-chrome") or shutil.which("chromium")
 if binary:
     options.binary_location = binary
 chromedriver = shutil.which("chromedriver")
 service = Service(executable_path=chromedriver) if chromedriver else Service()
 with webdriver.Chrome(service=service, options=options) as browser:
-    browser.get(base + "/")
+    browser.get(frame_url or base + "/")
     wait = WebDriverWait(browser, 15)
-    password = wait.until(lambda d: d.find_element(By.NAME, "password"))
+    if frame_url:
+        wait.until(EC.frame_to_be_available_and_switch_to_it((By.ID, "mars-frame")))
+    password = wait.until(EC.element_to_be_clickable((By.NAME, "password")))
     assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.login-brand img\')?.naturalWidth === 192"))
-    password.send_keys(os.environ["MARS_SMOKE_PASSWORD"])
+    if frame_url:
+        # Chrome can reject element.send_keys in a sandboxed iframe even when
+        # the field is rendered; focus by clicking and use real keyboard input.
+        password.click()
+        ActionChains(browser).send_keys(os.environ["MARS_SMOKE_PASSWORD"]).perform()
+        assert password.get_property("value") == os.environ["MARS_SMOKE_PASSWORD"], "Iframe password field did not receive keyboard input"
+    else:
+        password.send_keys(os.environ["MARS_SMOKE_PASSWORD"])
     browser.find_element(By.CSS_SELECTOR, "form button[type=submit]").click()
     wait.until(lambda d: d.execute_script(
         "return document.querySelector('meta[name=mars-runtime]')?.content === 'server'"))
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".topbar"))
-    assert browser.current_url.rstrip("/") == base.rstrip("/")
+    assert browser.execute_script("return window.location.href").rstrip("/") == base.rstrip("/")
+    if frame_url:
+        cookies = browser.execute_cdp_cmd("Network.getCookies", {"urls": [base + "/"]})["cookies"]
+        cookie = next((c for c in cookies if c["name"] == "mars_ingress_session"), None)
+        assert cookie and cookie["secure"] and cookie["httpOnly"]
+        assert cookie["path"] == "/api/hassio_ingress/mars-ci-test-token/"
     assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.mars-app-icon\')?.naturalWidth === 192"))
     result = browser.execute_async_script(
-        "const done=arguments[0]; fetch('/api/v1/state').then(r=>done(r.status)).catch(()=>done(0));")
+        "const done=arguments[0]; fetch(marsUrl('/api/v1/state')).then(r=>done(r.status)).catch(()=>done(0));")
     assert result == 200, f"Browser API returned {result}"
 
     def read_packet():
         return browser.execute_async_script(
-            "const done=arguments[0]; fetch('/api/v1/state').then(r=>r.json()).then(done).catch(()=>done(null));")
+            "const done=arguments[0]; fetch(marsUrl('/api/v1/state')).then(r=>r.json()).then(done).catch(()=>done(null));")
 
     def task_is(predicate):
         packet = read_packet()
@@ -146,4 +167,10 @@ with webdriver.Chrome(service=service, options=options) as browser:
     crane = next(a for a in packet["state"]["assets"] if a["id"] == 204)
     assert crane["weeklyOperatingHours"] == 70 and crane["statsSince"] == "2020-12-01"
     print("Real browser hold, release, completion, reopen, building label and reporting tests passed.")
+    if frame_url:
+        # Run the actual UI logout action and verify the redirect stays within the iframe.
+        browser.execute_script("serverAction('syncLogout')")
+        wait.until(lambda d: d.find_element(By.NAME, "password"))
+        assert browser.execute_script("return window.location.href") == base + "/login"
+        print("HTTPS Ingress iframe: login, scoped secure cookie, work-order writes, reporting and logout passed.")
 print("Real browser login and authenticated UI smoke test passed.")

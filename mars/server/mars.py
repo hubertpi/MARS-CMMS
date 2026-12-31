@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import sqlite3
@@ -27,7 +28,24 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.12.1"
+VERSION = "0.13.0"
+INGRESS_SUPERVISOR = "172.30.32.2"
+INGRESS_PREFIX = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]{1,256}")
+
+
+def valid_authority(value):
+    """Strict external Host authority, including an optional port or IPv6."""
+    if not value or not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,300}", value):
+        return None
+    try:
+        parsed = urlsplit("//" + value)
+        if not parsed.hostname or parsed.path or parsed.query or parsed.fragment:
+            return None
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            return None
+        return value.lower()
+    except ValueError:
+        return None
 
 
 def json_text(value):
@@ -405,21 +423,48 @@ class AdminAuth:
         return False
 
 
-LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=1"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1"><link rel="stylesheet" href="/styles.css"><body><main class="local-login"><section><div class="login-brand"><img src="/mars-icon.png?v=1" alt="" width="52" height="52"><h1>MARS</h1></div><p>Local development instance</p>MESSAGE<form method="post" action="/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
+LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="icon" type="image/png" sizes="32x32" href="MARS_BASE/favicon.png?v=1"><link rel="apple-touch-icon" sizes="180x180" href="MARS_BASE/apple-touch-icon.png?v=1"><link rel="stylesheet" href="MARS_BASE/styles.css"><body><main class="local-login"><section><div class="login-brand"><img src="MARS_BASE/mars-icon.png?v=1" alt="" width="52" height="52"><h1>MARS</h1></div><p>Local development instance</p>MESSAGE<form method="post" action="MARS_BASE/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.12.1"
+    server_version = "MARS/0.13.0"
     timeout = 15
+
+    def ingress_context(self):
+        """Use proxy metadata only on the private listener, from Supervisor."""
+        if not getattr(self.server, "ingress_only", False) or self.client_address[0] != INGRESS_SUPERVISOR:
+            return None
+        # Core overwrites the prefix, host and protocol before Supervisor
+        # forwards them. Reject duplicate or malformed forwarding metadata.
+        def single(name):
+            values = self.headers.get_all(name, [])
+            return values[0] if len(values) == 1 else ""
+
+        prefix = single("X-Ingress-Path")
+        host = valid_authority(single("X-Forwarded-Host"))
+        scheme = single("X-Forwarded-Proto").lower()
+        if not INGRESS_PREFIX.fullmatch(prefix) or not host or scheme not in {"http", "https"}:
+            return None
+        return prefix, host, scheme
+
+    def base_path(self):
+        context = self.ingress_context()
+        return context[0] if context else ""
+
+    def session_name(self):
+        return "mars_ingress_session" if self.ingress_context() else "mars_session"
+
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        ingress = self.ingress_context() is not None
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if ingress else "DENY")
         # no-referrer can cause a normal HTML form POST to send Origin: null.
         # same-origin preserves the login's own origin but never shares the
         # referrer with external sites.
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        ancestors = "'self'" if ingress else "'none'"
+        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors {ancestors}; form-action 'self'")
 
     def reply(self, status, data, content_type="application/json; charset=utf-8", extra=()):
         body = data if isinstance(data, bytes) else (json_text(data).encode() if content_type.startswith("application/json") else str(data).encode())
@@ -434,12 +479,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def redirect(self, location, extra=()):
-        self.reply(HTTPStatus.SEE_OTHER, b"", "text/plain", (("Location", location), *extra))
+        self.reply(HTTPStatus.SEE_OTHER, b"", "text/plain", (("Location", self.base_path() + location), *extra))
 
     def reject(self, status, message):
         self.reply(status, {"error": message})
 
     def allowed_host(self):
+        if getattr(self.server, "ingress_only", False):
+            return self.ingress_context() is not None
         try:
             host = urlsplit("//" + self.headers.get("Host", "")).hostname
         except ValueError:
@@ -456,15 +503,25 @@ class Handler(BaseHTTPRequestHandler):
             return False
         try:
             u = urlsplit(source)
-            same_host = u.scheme in {"http", "https"} and u.netloc.lower() == self.headers.get("Host", "").lower()
-            return same_host and (from_referrer or (not u.path and not u.query and not u.fragment))
+            context = self.ingress_context()
+            authority = context[1] if context else valid_authority(self.headers.get("Host", ""))
+            same_host = u.scheme in {"http", "https"} and authority and valid_authority(u.netloc) == authority
+            # The HA Link tunnel can terminate TLS before Core sees a request.
+            # Accept HTTPS at the browser when the trusted proxy reports HTTP,
+            # but never downgrade a proxy-reported HTTPS origin to HTTP.
+            if context and context[2] == "https" and u.scheme != "https":
+                return False
+            if context and from_referrer and not u.path.startswith(context[0] + "/"):
+                return False
+            return bool(same_host and (from_referrer or (not u.path and not u.query and not u.fragment)))
         except ValueError:
             return False
 
     def session_token(self):
         try:
             c = SimpleCookie(self.headers.get("Cookie", ""))
-            return c["mars_session"].value if "mars_session" in c else ""
+            name = self.session_name()
+            return c[name].value if name in c else ""
         except Exception:
             return ""
 
@@ -481,8 +538,10 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def cookie(self, value, age):
-        secure = "; Secure" if self.server.secure_cookie else ""
-        return f"mars_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
+        context = self.ingress_context()
+        source = self.headers.get("Origin") or self.headers.get("Referer", "")
+        secure = "; Secure" if self.server.secure_cookie or (context and (context[2] == "https" or source.startswith("https://"))) else ""
+        return f"{self.session_name()}={value}; Path={self.base_path()}/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
 
     def request_body(self, limit):
         raw_len = self.headers.get("Content-Length")
@@ -496,13 +555,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def login_page(self, message="", status=200):
         err = f'<div role="alert" class="warning-callout">{html.escape(message)}</div>' if message else ""
-        self.reply(status, LOGIN_PAGE.replace("MESSAGE", err), "text/html; charset=utf-8")
+        self.reply(status, LOGIN_PAGE.replace("MARS_BASE", self.base_path()).replace("MESSAGE", err), "text/html; charset=utf-8")
 
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if getattr(self.server, "ingress_only", False) and not self.allowed_host():
+            return self.reject(403, "Ingress is restricted to Home Assistant Supervisor.")
         # Supervisor watchdog uses the container's current IP as Host. The
         # public health endpoint never returns private data or session info.
         if path == "/healthz":
@@ -524,7 +585,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/v1/state":
             return self.reply(200, self.server.store.read())
         if path in ("/", "/index.html"):
-            page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", '<meta name="mars-runtime" content="server"></head>')
+            page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", f'<meta name="mars-runtime" content="server"><meta name="mars-base-path" content="{self.base_path()}"></head>')
             return self.reply(200, page, "text/html; charset=utf-8")
         if path in ("/app.js", "/metrics.js"):
             return self.reply(200, (ROOT / "web" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
@@ -581,6 +642,7 @@ def main(argv=None):
     parser.add_argument("--data-dir", default=os.getenv("MARS_DATA_DIR", str(ROOT.parent / "data")))
     parser.add_argument("--host", default=os.getenv("MARS_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("MARS_PORT", "8787")))
+    parser.add_argument("--ingress-port", type=int, default=int(os.getenv("MARS_INGRESS_PORT", "0")), help=argparse.SUPPRESS)
     parser.add_argument("--demo", action="store_true", default=os.getenv("MARS_DEMO_DATA", "0") == "1")
     parser.add_argument("--dev-no-auth", action="store_true", help="Explicitly disable login for loopback-only development.")
     parser.add_argument("--backup", type=Path, help="Write a new SQLite backup and exit.")
@@ -595,6 +657,8 @@ def main(argv=None):
     password = Path(password_file).read_text(encoding="utf-8").rstrip("\r\n") if password_file else os.getenv("MARS_ADMIN_PASSWORD", "")
     if args.dev_no_auth and args.host != "127.0.0.1":
         parser.error("--dev-no-auth requires --host 127.0.0.1.")
+    if args.ingress_port and (args.dev_no_auth or args.ingress_port == args.port):
+        parser.error("Home Assistant Ingress requires authentication and a separate port.")
     if not args.dev_no_auth and len(password) < 12:
         parser.error("Set MARS_ADMIN_PASSWORD (at least 12 characters) or MARS_ADMIN_PASSWORD_FILE; use --dev-no-auth only for local development.")
     auth = None if args.dev_no_auth else AdminAuth(password)
@@ -602,14 +666,32 @@ def main(argv=None):
     # A restarted server invalidates old sessions, including after admin password changes.
     with closing(store.connect()) as db, db:
         db.execute("DELETE FROM sessions")
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    server.store, server.auth = store, auth
-    server.allowed_hosts = {v.strip().lower() for v in os.getenv("MARS_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if v.strip()}
-    server.secure_cookie = os.getenv("MARS_SECURE_COOKIE", "0") == "1"
+    allowed_hosts = {v.strip().lower() for v in os.getenv("MARS_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if v.strip()}
+
+    def listener(port, ingress=False):
+        httpd = ThreadingHTTPServer((args.host, port), Handler)
+        httpd.store, httpd.auth = store, auth
+        httpd.allowed_hosts = allowed_hosts
+        httpd.secure_cookie = os.getenv("MARS_SECURE_COOKIE", "0") == "1"
+        httpd.ingress_only = ingress
+        httpd.daemon_threads = False
+        return httpd
+
+    server = listener(args.port)
+    ingress_server = None
+    ingress_thread = None
+    if args.ingress_port:
+        try:
+            ingress_server = listener(args.ingress_port, ingress=True)
+        except OSError:
+            server.server_close()
+            raise
+        ingress_thread = threading.Thread(target=ingress_server.serve_forever, name="ha-ingress")
+        ingress_thread.start()
+        print(f"MARS Home Assistant Ingress on private port {args.ingress_port}; Supervisor peer required.", flush=True)
     print(f"MARS {VERSION} listening on {args.host}:{args.port}. Database: {db_path}", flush=True)
     # Stop accepting requests before a container stop/HA cold backup.
     # shutdown() must run outside the serve_forever thread.
-    server.daemon_threads = False
     def stop_server(signum, frame):
         threading.Thread(target=server.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop_server)
@@ -618,6 +700,10 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if ingress_server:
+            ingress_server.shutdown()
+            ingress_thread.join()
+            ingress_server.server_close()
         server.server_close()
 
 
