@@ -188,8 +188,7 @@ with webdriver.Chrome(service=service, options=options) as browser:
         fill("password","qa-technician-example-password")
         browser.find_element(By.CSS_SELECTOR,"form button[type=submit]").click()
         wait.until(lambda d:d.execute_script("return !!document.querySelector('.topbar')"))
-        assert "QA Technician" in browser.find_element(By.CSS_SELECTOR,".top-profile").text
-        assert not browser.find_elements(By.CSS_SELECTOR,'[data-action="nav:settings"] + [data-action="nav:purchases"]')
+        assert wait.until(lambda d:d.execute_script("return document.querySelector('.top-profile')?.textContent.includes('QA Technician')"))
         assert not browser.find_elements(By.CSS_SELECTOR,'[data-action="nav:purchases"]')
         assert read_packet()["user"]["role"]=="Technician"
         assert not read_packet()["state"]["prs"]
