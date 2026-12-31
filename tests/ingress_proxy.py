@@ -17,7 +17,7 @@ class Proxy(BaseHTTPRequestHandler):
         if self.path == "/":
             page = ('<!doctype html><html><head><title>HA ingress test fixture</title></head>'
                     '<body style="margin:0"><iframe id="mars-frame" '
-                    f'src="{PREFIX}/" style="width:100vw;height:100vh;border:0" '
+                    f'src="{PREFIX}/" style="position:fixed;inset:0;width:100%;height:100%;border:0;display:block" '
                     'sandbox="allow-forms allow-scripts allow-same-origin allow-downloads"></iframe></body></html>').encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")

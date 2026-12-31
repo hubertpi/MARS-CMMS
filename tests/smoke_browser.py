@@ -7,6 +7,8 @@ from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait, Select
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.action_chains import ActionChains
 
 base = os.getenv("MARS_SMOKE_URL", "http://127.0.0.1:8787")
 frame_url = os.getenv("MARS_SMOKE_FRAME_URL")
@@ -17,6 +19,7 @@ options.add_argument("--disable-dev-shm-usage")
 if frame_url:
     # Only the CI HTTPS proxy uses a temporary self-signed certificate.
     options.add_argument("--ignore-certificate-errors")
+    options.add_argument("--window-size=1280,900")
 binary = shutil.which("google-chrome") or shutil.which("chromium")
 if binary:
     options.binary_location = binary
@@ -26,18 +29,25 @@ with webdriver.Chrome(service=service, options=options) as browser:
     browser.get(frame_url or base + "/")
     wait = WebDriverWait(browser, 15)
     if frame_url:
-        wait.until(lambda d: d.find_element(By.ID, "mars-frame"))
-        browser.switch_to.frame("mars-frame")
-    password = wait.until(lambda d: d.find_element(By.NAME, "password"))
+        wait.until(EC.frame_to_be_available_and_switch_to_it((By.ID, "mars-frame")))
+    password = wait.until(EC.element_to_be_clickable((By.NAME, "password")))
     assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.login-brand img\')?.naturalWidth === 192"))
-    password.send_keys(os.environ["MARS_SMOKE_PASSWORD"])
+    if frame_url:
+        # Chrome can reject element.send_keys in a sandboxed iframe even when
+        # the field is rendered; focus by clicking and use real keyboard input.
+        password.click()
+        ActionChains(browser).send_keys(os.environ["MARS_SMOKE_PASSWORD"]).perform()
+        assert password.get_property("value") == os.environ["MARS_SMOKE_PASSWORD"], "Iframe password field did not receive keyboard input"
+    else:
+        password.send_keys(os.environ["MARS_SMOKE_PASSWORD"])
     browser.find_element(By.CSS_SELECTOR, "form button[type=submit]").click()
     wait.until(lambda d: d.execute_script(
         "return document.querySelector('meta[name=mars-runtime]')?.content === 'server'"))
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".topbar"))
     assert browser.execute_script("return window.location.href").rstrip("/") == base.rstrip("/")
     if frame_url:
-        cookie = browser.get_cookie("mars_ingress_session")
+        cookies = browser.execute_cdp_cmd("Network.getCookies", {"urls": [base + "/"]})["cookies"]
+        cookie = next((c for c in cookies if c["name"] == "mars_ingress_session"), None)
         assert cookie and cookie["secure"] and cookie["httpOnly"]
         assert cookie["path"] == "/api/hassio_ingress/mars-ci-test-token/"
     assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.mars-app-icon\')?.naturalWidth === 192"))
