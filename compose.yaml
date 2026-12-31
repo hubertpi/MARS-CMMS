@@ -11,6 +11,13 @@ services:
       MARS_TIME_ZONE: ${MARS_TIME_ZONE:-America/Chicago}
       MARS_DEMO_DATA: ${MARS_DEMO_DATA:-1}
       MARS_ALLOWED_HOSTS: ${MARS_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      MARS_SMTP_HOST: ${MARS_SMTP_HOST:-}
+      MARS_SMTP_PORT: ${MARS_SMTP_PORT:-587}
+      MARS_SMTP_TLS: ${MARS_SMTP_TLS:-starttls}
+      MARS_SMTP_USERNAME: ${MARS_SMTP_USERNAME:-}
+      MARS_SMTP_PASSWORD: ${MARS_SMTP_PASSWORD:-}
+      MARS_SMTP_FROM: ${MARS_SMTP_FROM:-}
+      MARS_METER_TOKEN: ${MARS_METER_TOKEN:-}
     restart: unless-stopped
 volumes:
   mars-data:

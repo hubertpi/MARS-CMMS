@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 — Operational foundation
+
+- Named local accounts, scope-enforced record patch API, per-account preferences, group assignments and server-attributed work/stock history; retain original admin recovery login.
+- Durable photo/PDF attachments, backup coverage and legacy attachment migration.
+- Enabled server PM scheduler, calendar and meter triggers, lead time, completion-relative schedules, copy procedure, expected labor and planned materials.
+- Inventory lubricants classification, cycle count, transfers, usage/returns, opt-in replenishment drafts/tasks; partial-receipt ledger.
+- Configurable SMTP and expiring direct-browser acknowledgement links with transactional receipts; optional request portal and review.
+- Calendar/work filters/bulk operations, extra reliability and labor reports, CSV summaries and append-only JSON/CSV dry-run import.
+- Existing MARS installation remains intact; existing free-text schedules require explicit review/enable.
+- SMTP, actual export mapping, and live acceptance remain installation-specific.
+
 ## 0.13.1 — Ingress sign-in hotfix
 
 - Use browser-bound, signed login challenges and session-bound request tokens on the Supervisor-only listener instead of depending on a proxy-rewritten public hostname.

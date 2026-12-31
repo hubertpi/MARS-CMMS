@@ -39,3 +39,13 @@ const moved=task(8,{loc:'B',completion:c(10,30)});
 state.tasks.push(moved);r=M.report(state,period);assert(r.incidents===3,'stable historical completion location');
 assert(M.validDay('2026-02-30')===false&&M.validDay('2026-02-28')===true);
 console.log('Reporting calculations passed: period, reopened work, missing data, hold, operating coverage, stock/usage and purchase estimates.');
+
+// Exact overlapping intervals count once in per-asset reliability.
+const exact = [
+ {day:'2026-12-04',downtime:60,downtimeStart:'2026-12-04T12:00:00Z',downtimeEnd:'2026-12-04T13:00:00Z'},
+ {day:'2026-12-04',downtime:60,downtimeStart:'2026-12-04T12:30:00Z',downtimeEnd:'2026-12-04T13:30:00Z'}
+];
+const union=M.assetReliability(asset,exact,period.from,period.to);
+near(union.uptimeMinutes,4110);
+assert(union.overlapAdjusted && union.reliabilityIncidents===1);
+near(union.mttrProxyMinutes,90);

@@ -16,7 +16,7 @@ MARS is an original, local-first CMMS. One installation can serve multiple locat
 
 ## Implementation milestones
 
-Current development status: v0.13.1 adds working Home Assistant Link/Ingress access, persistent local data, completion acknowledgements and on-demand reliability reports. Live remote work-order testing passed. Individual accounts, record-level services, durable attachments, server scheduling, purchasing automation and restore testing remain open. See the [functional gap audit](functional-gap-audit.md) for prioritized findings and acceptance criteria.
+Current development status: v0.14.0 implements the first end-to-end operational milestone across the [functional gap audit](functional-gap-audit.md): named users, scoped record updates, attachments, background schedules/meters, inventory ledger/replenishment, SMTP links, reporting and dry-run import. See the [operational release checklist](operational-release.md) for known limitations and live acceptance work. This remains an experimental build, not a production-ready or AS9100-certified system.
 
 1. Preserve tested v0.8 UI as a reproducible baseline.
 2. Persistent local server: versioned data, database transactions, state validation, backups, safe synchronization; maintain zero-install static prototype mode.
