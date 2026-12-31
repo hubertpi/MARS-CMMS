@@ -27,7 +27,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 
 
 def json_text(value):
@@ -405,11 +405,11 @@ class AdminAuth:
         return False
 
 
-LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="stylesheet" href="/styles.css"><body><main class="local-login"><section><h1>MARS</h1><p>Local development instance</p>MESSAGE<form method="post" action="/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
+LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=1"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1"><link rel="stylesheet" href="/styles.css"><body><main class="local-login"><section><div class="login-brand"><img src="/mars-icon.png?v=1" alt="" width="52" height="52"><h1>MARS</h1></div><p>Local development instance</p>MESSAGE<form method="post" action="/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.12.0"
+    server_version = "MARS/0.12.1"
     timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -511,6 +511,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject(400, "Unrecognized host. Configure allowed_hosts (Home Assistant) or MARS_ALLOWED_HOSTS (Docker).")
         if path == "/login":
             return self.redirect("/") if self.authorized() else self.login_page()
+        # Fixed, public brand assets for the login page and browser favicon.
+        # These routes expose only packaged static files, never company uploads.
+        icons = {"/mars-icon.png": "image/png", "/favicon.png": "image/png",
+                 "/apple-touch-icon.png": "image/png", "/favicon.ico": "image/x-icon"}
+        if path in icons:
+            return self.reply(200, (ROOT / "web" / path[1:]).read_bytes(), icons[path])
         if path == "/styles.css":
             return self.reply(200, (ROOT / "web/styles.css").read_bytes(), "text/css; charset=utf-8")
         if not self.require_auth(path.startswith("/api/")):

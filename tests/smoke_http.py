@@ -3,6 +3,7 @@ import argparse
 import http.cookiejar
 import json
 import os
+import struct
 import time
 import urllib.error
 import urllib.parse
@@ -22,12 +23,24 @@ def request(path, method="GET", body=None, headers=None):
 for n in range(45):
     try:
         with request("/healthz") as response:
-            assert json.load(response)["version"] == "0.12.0"
+            assert json.load(response)["version"] == "0.12.1"
         break
     except (OSError, urllib.error.URLError):
         if n == 44:
             raise
         time.sleep(1)
+# Brand images must be accessible before login and correctly sized.
+for path, size in (("/favicon.png?v=1", 32), ("/mars-icon.png", 192), ("/apple-touch-icon.png", 180)):
+    with request(path) as response:
+        icon = response.read()
+        assert response.headers.get_content_type() == "image/png"
+        assert icon[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", icon[16:24]) == (size, size)
+with request("/favicon.ico") as response:
+    assert response.read(4) == b"\x00\x00\x01\x00"
+with request("/login") as response:
+    page = response.read()
+    assert b'/mars-icon.png?v=1' in page and b'/favicon.png?v=1' in page
 try:
     request("/api/v1/state")
 except urllib.error.HTTPError as exc:
