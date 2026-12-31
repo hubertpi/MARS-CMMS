@@ -1,4 +1,10 @@
 # Changelog
+## 0.12.0 — reliability and maintenance reporting
+
+- On-demand global and per-asset reliability, labor, completion, workload, inventory and purchase-request statistics derived from SQLite-backed records.
+- Optional asset operating-hours/week and tracking start date for clearly labeled uptime/availability and MTBF estimates; no assumed schedule.
+- Save completion-time reporting context, creation date, and inventory usage date/cost snapshot for future reports. Preserve historical missing-data indicators and completion history.
+- Reports stay separate from the optional startup overview; period and building filters, sortable columns.
 
 ## 0.11.1 — completion dialog layout
 

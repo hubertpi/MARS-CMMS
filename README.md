@@ -2,7 +2,7 @@
 
 A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.11.1 — experimental, persistent development preview, not yet production-ready.**
+**Status: v0.12.0 — experimental, persistent development preview, not yet production-ready.**
 
 ## Run on a test PC
 
@@ -48,7 +48,9 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory mars/web
 
 The static UI uses the original browser-local demo storage and never silently imports it into the shared database.
 
-## What works in v0.11
+## What works in v0.12
+
+- Reports: date/building filters, per-asset logged downtime, labor, on-time completion, estimated uptime/availability/MTBF with optional operating-hours settings, work breakdown and estimated inventory/purchase values. Measurements are persisted, aggregates are calculated when viewed.
 
 - v0.8 work order, asset, scheduled task, inventory, purchase-request and record-local metadata UI.
 - Shared SQLite record tables, transaction commits, and revision-based stale-write rejection.

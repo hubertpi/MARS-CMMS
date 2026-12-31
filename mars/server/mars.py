@@ -27,7 +27,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 
 
 def json_text(value):
@@ -138,6 +138,19 @@ def validate_state(state):
             item = line.get("item")
             if item is not None and (type(item) is not int or item not in ids["inventory"]):
                 raise InvalidState("Unknown inventory item in purchase request.")
+    for asset in state["assets"]:
+        hours, since = asset.get("weeklyOperatingHours"), asset.get("statsSince", "")
+        if hours is not None:
+            number(hours, "expected operating hours per week", minimum=0.01)
+            if hours > 168:
+                raise InvalidState("Expected operating hours cannot exceed 168 per week.")
+            try:
+                if not isinstance(since, str) or date.fromisoformat(since).isoformat() != since:
+                    raise ValueError()
+            except ValueError as exc:
+                raise InvalidState("A valid reliability tracking start date is required.") from exc
+        elif since:
+            raise InvalidState("Expected operating hours must be set with the tracking start date.")
     for k in ("assets", "inventory"):
         for r in state[k]:
             fields = r.get("customFields", [])
@@ -396,7 +409,7 @@ LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.11.1"
+    server_version = "MARS/0.12.0"
     timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -507,8 +520,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", '<meta name="mars-runtime" content="server"></head>')
             return self.reply(200, page, "text/html; charset=utf-8")
-        if path == "/app.js":
-            return self.reply(200, (ROOT / "web/app.js").read_bytes(), "text/javascript; charset=utf-8")
+        if path in ("/app.js", "/metrics.js"):
+            return self.reply(200, (ROOT / "web" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         return self.reject(404, "Not found.")
 
     def do_POST(self):

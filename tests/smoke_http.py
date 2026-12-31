@@ -22,7 +22,7 @@ def request(path, method="GET", body=None, headers=None):
 for n in range(45):
     try:
         with request("/healthz") as response:
-            assert json.load(response)["version"] == "0.11.1"
+            assert json.load(response)["version"] == "0.12.0"
         break
     except (OSError, urllib.error.URLError):
         if n == 44:
