@@ -1,0 +1,32 @@
+# v0.9 development backend
+
+## Why SQLite first?
+
+SQLite in WAL mode makes a single-container local installation practical and provides durable ACID transactions without requiring a second database service. This is an initial record-document bridge, not a claim that all production domain invariants are implemented. Each primary collection has its own table keyed by a stable numeric ID; payloads are JSON to preserve record-local metadata and the v0.8 UI. The schema version is in `meta`; a later migration can normalize operational fields and relationships without copying arbitrary custom fields to other records. PostgreSQL is an option if actual deployment needs exceed this topology, not a prerequisite for the prototype.
+
+## API
+
+- `GET /healthz` — process health and version; no records.
+- `GET /api/v1/state` — consistent database snapshot with a server revision.
+- `PUT /api/v1/state` — authenticated, same-origin replacement bridge with expected revision. The transaction rejects stale writes, duplicate IDs, invalid stock values, invalid purchase quantities, missing asset links, and primary record removal. Changed documents are recorded in history with before/after content. Identical writes do not increment the revision.
+- `POST /login` and `POST /api/v1/logout` — local admin gate and expiring, revocable opaque session cookie. The password is supplied at runtime; sessions are removed on a restart and from backups. Browser writes require same-origin checks, and the data endpoint requires a custom request header.
+
+The UI serializes writes into one queue, reports pending/error/confirmed state, and cannot silently overwrite a newer database revision after a conflict. Refresh reads the latest state. Conflicting/failed local edits remain in memory and may be exported explicitly before discarding them. There is no background polling or automatic merge yet. UI preferences are stored separately per browser, not synchronized as global content.
+
+## Data and security limits
+
+This is a development preview for a trusted local machine. The bundled Docker Compose publishes only on `127.0.0.1`. Do not open to LAN/internet until real role enforcement and TLS are in place. The server uses a single administrator gate; UI roles remain previews. Admin can change any record through the bridge. Revision history is not a validated AS9100 audit system, nor is it immutable against a filesystem administrator. Record-level domain services, immutable stock events, individual user attribution, scoped authorization, attachment storage, server scheduler, meter integration and purchase-email acknowledgement remain to be implemented and validated. Small prototype attachments and brand logos still use JSON-embedded data URLs; they are not the proposed durable file architecture. Backup the database with the online backup command rather than copying the live database while SQLite WAL may have uncheckpointed data. Backups exclude active sessions. Restore only with service stopped after backing up the current database, and use a separate tested path first.
+
+## Configuration
+
+- `MARS_DATA_DIR` (default `data/` or `/data` in Docker)
+- `MARS_HOST` (default `127.0.0.1` for Python), `MARS_PORT` (8787)
+- `MARS_ADMIN_PASSWORD` or `MARS_ADMIN_PASSWORD_FILE` (at least 12 characters)
+- `MARS_ALLOWED_HOSTS` (comma-separated exact host names/IP addresses, default localhost,127.0.0.1)
+- `MARS_DEMO_DATA=1` enables fictional records on first creation only
+- `MARS_SECURE_COOKIE=1` for a properly configured HTTPS reverse proxy; the bundled server itself does not terminate TLS
+- `--dev-no-auth` explicit loopback-only development escape hatch
+
+## Validation status
+
+Python tests cover persistence, revision conflict, invalid inventory/purchase transactions, record retention, custom field isolation, backup, sessions, and password throttling. JavaScript VM checks exercise static rendering, shared load, browser-local preference changes, serialized saves, and retained local edits after conflict. Docker and actual listening HTTP/browser integration still require a host permitting socket binding; this development environment denied localhost binds.

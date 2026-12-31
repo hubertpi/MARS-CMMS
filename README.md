@@ -1,26 +1,73 @@
 # MARS — Maintenance and Asset Reliability System
 
-A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities and janitorial operations. MARS prioritizes local operation, practical workflows and configurable screens over rigid enterprise software.
+A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.8 interactive prototype. Not ready for production records.**
+**Status: v0.9.0-dev — persistent development preview, not yet production-ready.**
 
-## Try the prototype
+## Run on a test PC
+
+### Docker (recommended)
+
+Copy `.env.example` to `.env` and set a unique administrator password of at least 12 characters. Then run:
+
+```sh
+docker compose up --build -d
+```
+
+Open **http://localhost:8787** and sign in. The database is stored in the `mars-data` Docker volume. Only fictional demo data is initialized by default, and only on a new database. Set `MARS_DEMO_DATA=0` before first startup to initialize an empty development workspace.
+
+The supplied Compose file binds to localhost, not your LAN. Do not store production records or expose this development server to the internet. Real user/role permissions, TLS deployment, record-level API operations and a production attachment store are future milestones.
+
+### Python development (no Docker)
+
+Python 3.11+ with standard-library SQLite is sufficient. For a loopback-only UI test with fictional data:
+
+```sh
+python3 server/mars.py --demo --dev-no-auth
+```
+
+Open `http://127.0.0.1:8787`. Data is stored in `data/mars.sqlite3` (git-ignored). For password protection, set `MARS_ADMIN_PASSWORD` or `MARS_ADMIN_PASSWORD_FILE` and omit `--dev-no-auth`.
+
+### Static prototype mode
 
 ```sh
 python3 -m http.server 8787 --bind 127.0.0.1 --directory web
 ```
 
-Open `http://127.0.0.1:8787`. Alternatively, `docker compose up --build` serves the same client. The sample data is fictional and prototype changes are saved only in the current browser.
+The static UI uses the original browser-local demo storage and never silently imports it into the shared database.
 
-## Project scope
+## What works in v0.9
 
-- Work orders, requests, asset records, and preventive schedules.
-- Separate repair parts and consumable supplies; stock movements, pack sizes, replenishment and purchase requests.
-- Record-specific typed metadata, searchable asset fields and local field-name suggestions.
-- Configurable priorities, company branding, theme, columns and role previews.
-- Local persistent backend, authentication, attachments, backups and automated scheduling planned.
-- Standalone Docker deployment first, then optional Home Assistant app packaging.
+- v0.8 work order, asset, scheduled task, inventory, purchase-request and record-local metadata UI.
+- Shared SQLite record tables, transaction commits, and revision-based stale-write rejection.
+- Record change history (before/after documents); a single administrator password gate for local development. Role preview is **not** access control.
+- Browser-local preferences, visible save status, safe retry/refresh/export of unsaved edits after errors.
+- SQLite online backup, including transactionally committed data.
+- Docker packaging for testing; Home Assistant app packaging remains planned.
 
-See [requirements and architecture](docs/requirements.md) and the [prototype changelog](docs/prototype-changelog.md).
+See [requirements and roadmap](docs/requirements.md), [backend design and deployment limitations](docs/backend.md), and [prototype changelog](docs/prototype-changelog.md).
 
-Do not commit real maintenance databases, company files, credentials or local configuration. A software distribution license has not yet been selected.
+## Tests
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+## Backup
+
+For a direct Python server, with the same data directory:
+
+```sh
+python3 server/mars.py --backup backups/mars-2026-12-31.sqlite3
+```
+
+For Docker, generate and copy a snapshot to a separate safe backup destination:
+
+```sh
+docker compose exec mars python server/mars.py --backup /data/mars-backup.sqlite3
+docker compose cp mars:/data/mars-backup.sqlite3 ./mars-backup.sqlite3
+```
+
+Use a unique dated filename for each backup. Never commit backups. The backup command refuses to overwrite an existing file. Keep the database and its backup files private.
+
+Do not commit actual maintenance records, credentials, employee information, company attachments, or local configuration. No software distribution license has been selected.

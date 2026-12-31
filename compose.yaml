@@ -1,6 +1,14 @@
 services:
-  mars-prototype:
+  mars:
     build: .
     ports:
-      - "127.0.0.1:8787:80"
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - mars-data:/data
+    environment:
+      MARS_ADMIN_PASSWORD: ${MARS_ADMIN_PASSWORD:?Set MARS_ADMIN_PASSWORD in a local .env file}
+      MARS_DEMO_DATA: ${MARS_DEMO_DATA:-1}
+      MARS_ALLOWED_HOSTS: localhost,127.0.0.1
     restart: unless-stopped
+volumes:
+  mars-data:

@@ -1,0 +1,705 @@
+{
+  "seedDate": "2026-12-31",
+  "state": {
+    "settings": {
+      "company": "Demo Company",
+      "logo": "",
+      "theme": "light",
+      "warning": 3,
+      "compact": false,
+      "role": "Manager",
+      "showOverview": false,
+      "sidebarCollapsed": false,
+      "sortPreferences": {},
+      "hiddenColumns": {},
+      "priorityCount": 7,
+      "priorityNames": [
+        "High Priority",
+        "High Priority",
+        "Medium Priority",
+        "Medium Priority",
+        "Low Priority",
+        "PM",
+        "On Hold"
+      ]
+    },
+    "tasks": [
+      {
+        "id": 101,
+        "title": "Oil leak at bar feeder",
+        "asset": "CNC Lathe 140",
+        "loc": "Building 1",
+        "cat": "Equipment maintenance",
+        "type": "Work request",
+        "priority": 2,
+        "status": "Open",
+        "due": "2026-12-29",
+        "assigned": "Technician",
+        "desc": "Inspect the bar feeder for leaking oil and identify the source.",
+        "steps": [
+          {
+            "text": "Inspect oil supply and fittings",
+            "done": false
+          },
+          {
+            "text": "Document repair and verify operation",
+            "done": false
+          }
+        ],
+        "comments": [
+          {
+            "id": 1,
+            "text": "Operator reported oil collecting beneath the bar feeder.",
+            "author": "Maintenance manager",
+            "when": "Yesterday"
+          }
+        ]
+      },
+      {
+        "id": 102,
+        "title": "Refurbish ultrasonic washer",
+        "asset": "Ultrasonic Washer 01",
+        "loc": "Building 2",
+        "cat": "Equipment maintenance",
+        "type": "Project",
+        "priority": 5,
+        "status": "In progress",
+        "due": "2027-01-12",
+        "assigned": "Maintenance manager",
+        "desc": "Refurbish the wash tank assembly and verify the unit.",
+        "steps": [
+          {
+            "text": "Remove old transducers",
+            "done": true
+          },
+          {
+            "text": "Prepare tank surface",
+            "done": true
+          },
+          {
+            "text": "Install new transducers",
+            "done": false
+          },
+          {
+            "text": "Reassemble and test",
+            "done": false
+          }
+        ],
+        "comments": [
+          {
+            "id": 2,
+            "text": "Tank prepared for replacement transducers.",
+            "author": "Technician",
+            "when": "Today"
+          }
+        ]
+      },
+      {
+        "id": 103,
+        "title": "Bathroom cleaning",
+        "asset": "Building 1",
+        "loc": "Building 1",
+        "cat": "Janitorial",
+        "type": "Routine",
+        "priority": 4,
+        "status": "Open",
+        "due": "2026-12-31",
+        "assigned": "Janitorial staff",
+        "desc": "Daily washroom cleaning and restocking.",
+        "steps": [
+          {
+            "text": "Clean sinks and fixtures",
+            "done": false
+          },
+          {
+            "text": "Disinfect surfaces",
+            "done": false
+          },
+          {
+            "text": "Restock paper towels and soap",
+            "done": false
+          }
+        ],
+        "comments": []
+      },
+      {
+        "id": 104,
+        "title": "Annual crane inspection",
+        "asset": "Shop Crane 01",
+        "loc": "Building 2",
+        "cat": "Safety & compliance",
+        "type": "Inspection",
+        "priority": 4,
+        "status": "Open",
+        "due": "2027-01-02",
+        "assigned": "Maintenance manager",
+        "desc": "Arrange annual inspection and attach inspection certificate.",
+        "steps": [
+          {
+            "text": "Schedule inspection",
+            "done": false
+          },
+          {
+            "text": "Attach inspection report",
+            "done": false
+          }
+        ],
+        "comments": []
+      },
+      {
+        "id": 105,
+        "title": "Compressor oil and filter service",
+        "asset": "Air Compressor 01",
+        "loc": "Building 1",
+        "cat": "Equipment maintenance",
+        "type": "Preventive",
+        "priority": 5,
+        "status": "Open",
+        "due": "2027-01-05",
+        "assigned": "Technician",
+        "desc": "Complete service in accordance with the approved maintenance procedure.",
+        "steps": [
+          {
+            "text": "Record service hours",
+            "done": false
+          },
+          {
+            "text": "Complete scheduled service",
+            "done": false
+          }
+        ],
+        "comments": []
+      },
+      {
+        "id": 106,
+        "title": "Cafeteria cleaning",
+        "asset": "Building 1",
+        "loc": "Building 1",
+        "cat": "Janitorial",
+        "type": "Routine",
+        "priority": 6,
+        "status": "Open",
+        "due": "2026-12-31",
+        "assigned": "Janitorial staff",
+        "desc": "Daily cleaning of cafeteria tables and floors.",
+        "steps": [
+          {
+            "text": "Wipe tables and counters",
+            "done": false
+          },
+          {
+            "text": "Mop floor",
+            "done": false
+          }
+        ],
+        "comments": []
+      },
+      {
+        "id": 107,
+        "title": "Replace damaged outlet cover",
+        "asset": "Building 2",
+        "loc": "Building 2",
+        "cat": "Facilities maintenance",
+        "type": "Corrective",
+        "priority": 2,
+        "status": "Open",
+        "due": "2026-12-30",
+        "assigned": "Technician",
+        "desc": "Replace damaged wall outlet cover.",
+        "steps": [],
+        "comments": []
+      },
+      {
+        "id": 108,
+        "title": "Quarterly generator checks",
+        "asset": "Standby Generator 01",
+        "loc": "Building 3",
+        "cat": "Equipment maintenance",
+        "type": "Preventive",
+        "priority": 5,
+        "status": "In progress",
+        "due": "2027-01-03",
+        "assigned": "Technician",
+        "desc": "Review generator meter readings and complete inspection.",
+        "steps": [
+          {
+            "text": "Record operating hours",
+            "done": true
+          },
+          {
+            "text": "Inspect battery",
+            "done": false
+          }
+        ],
+        "comments": []
+      },
+      {
+        "id": 109,
+        "title": "Eyewash station flush",
+        "asset": "Building 2",
+        "loc": "Building 2",
+        "cat": "Safety & compliance",
+        "type": "Routine",
+        "priority": 4,
+        "status": "Open",
+        "due": "2027-01-01",
+        "assigned": "Technician",
+        "desc": "Flush eyewash station and record completion.",
+        "steps": [],
+        "comments": []
+      },
+      {
+        "id": 110,
+        "title": "Replace cabinet lamp",
+        "asset": "CNC Mill 14",
+        "loc": "Building 1",
+        "cat": "Equipment maintenance",
+        "type": "Corrective",
+        "priority": 6,
+        "status": "Completed",
+        "due": "2026-12-28",
+        "assigned": "Technician",
+        "desc": "Replace defective machine light.",
+        "steps": [
+          {
+            "text": "Verify light operation",
+            "done": true
+          }
+        ],
+        "comments": [
+          {
+            "id": 3,
+            "text": "New light installed and tested.",
+            "author": "Technician",
+            "when": "Recently"
+          }
+        ],
+        "completed": "2026-12-28"
+      },
+      {
+        "id": 111,
+        "title": "Restroom soap dispenser repair",
+        "asset": "Building 2",
+        "loc": "Building 2",
+        "cat": "Facilities maintenance",
+        "type": "Corrective",
+        "priority": 5,
+        "status": "Open",
+        "due": "2027-01-07",
+        "assigned": "Technician",
+        "desc": "Inspect and repair dispenser.",
+        "steps": [],
+        "comments": []
+      }
+    ],
+    "assets": [
+      {
+        "id": 201,
+        "name": "CNC Lathe 140",
+        "parent": "Machining",
+        "loc": "Building 1",
+        "category": "CNC lathe",
+        "number": "DEMO-A-0140",
+        "make": "Example Machine Works",
+        "model": "LATHE-140",
+        "serial": "DEMO-140",
+        "status": "Active",
+        "notes": "Turning cell equipment.",
+        "docs": [
+          "PM procedure.pdf",
+          "Machine manual.pdf"
+        ]
+      },
+      {
+        "id": 202,
+        "name": "CNC Mill 14",
+        "parent": "Machining",
+        "loc": "Building 1",
+        "category": "CNC mill",
+        "number": "DEMO-A-0014",
+        "pn": "DEMO-PN-140",
+        "make": "Example Machine Works",
+        "model": "MILL-14",
+        "serial": "DEMO-014",
+        "status": "Active",
+        "notes": "Vertical machining center.",
+        "docs": [
+          "Machine manual.pdf"
+        ]
+      },
+      {
+        "id": 203,
+        "name": "Air Compressor 01",
+        "parent": "Utilities",
+        "loc": "Building 1",
+        "category": "Compressor",
+        "number": "DEMO-A-0220",
+        "make": "Example Compressor Co.",
+        "model": "AC-22",
+        "serial": "DEMO-022",
+        "status": "Active",
+        "notes": "Main compressed air system.",
+        "docs": [
+          "Service schedule.pdf"
+        ]
+      },
+      {
+        "id": 204,
+        "name": "Shop Crane 01",
+        "parent": "Material handling",
+        "loc": "Building 2",
+        "category": "Crane",
+        "number": "DEMO-A-0267",
+        "make": "Example Hoists",
+        "model": "3 Ton",
+        "serial": "DEMO-267",
+        "status": "Active",
+        "notes": "Annual inspection required.",
+        "docs": [
+          "Inspection certificate.pdf"
+        ]
+      },
+      {
+        "id": 205,
+        "name": "Ultrasonic Washer 01",
+        "parent": "Assembly",
+        "loc": "Building 2",
+        "category": "Washer",
+        "number": "DEMO-A-0901",
+        "make": "Example Washer Co.",
+        "model": "UW-01",
+        "serial": "DEMO-901",
+        "status": "Active",
+        "notes": "Refurbishment project.",
+        "docs": []
+      },
+      {
+        "id": 206,
+        "name": "Standby Generator 01",
+        "parent": "Utilities",
+        "loc": "Building 3",
+        "category": "Generator",
+        "number": "DEMO-A-0300",
+        "make": "Example Power Co.",
+        "model": "30 kW",
+        "serial": "DEMO-300",
+        "status": "Active",
+        "notes": "Runtime-based maintenance.",
+        "docs": [
+          "Maintenance guide.pdf"
+        ]
+      }
+    ],
+    "inventory": [
+      {
+        "id": 301,
+        "name": "Paper towels 1-ply",
+        "pn": "DEMO-TOWEL",
+        "kind": "Supplies",
+        "sub": "Janitorial",
+        "loc": "Building 1",
+        "bin": "Janitorial closet",
+        "qty": 5,
+        "min": 6,
+        "target": 24,
+        "unit": "roll",
+        "purchase": "case",
+        "pack": 6,
+        "vendor": "Facility Supplies Co.",
+        "price": 51.84,
+        "icon": "▤",
+        "moves": []
+      },
+      {
+        "id": 302,
+        "name": "Folded napkins",
+        "pn": "DEMO-NAPKIN",
+        "kind": "Supplies",
+        "sub": "Cafeteria",
+        "loc": "Building 1",
+        "bin": "Janitorial closet",
+        "qty": 22,
+        "min": 12,
+        "target": 48,
+        "unit": "pack",
+        "purchase": "case",
+        "pack": 6,
+        "vendor": "General Supplies Co.",
+        "price": 28.85,
+        "icon": "▤",
+        "moves": []
+      },
+      {
+        "id": 303,
+        "name": "Heavy-duty soap",
+        "pn": "DEMO-SOAP",
+        "kind": "Supplies",
+        "sub": "Janitorial",
+        "loc": "Building 2",
+        "bin": "Supply room A",
+        "qty": 2,
+        "min": 3,
+        "target": 12,
+        "unit": "bottle",
+        "purchase": "case",
+        "pack": 6,
+        "vendor": "Cleaning Supplies Co.",
+        "price": 164.88,
+        "icon": "▣",
+        "moves": []
+      },
+      {
+        "id": 304,
+        "name": "ISO VG 46 compressor oil",
+        "pn": "OIL-VG46",
+        "kind": "Supplies",
+        "sub": "Lubricants",
+        "loc": "Building 1",
+        "bin": "Fluids cabinet",
+        "qty": 11,
+        "min": 10,
+        "target": 40,
+        "unit": "liter",
+        "purchase": "pail",
+        "pack": 20,
+        "vendor": "Industrial Supply",
+        "price": 145,
+        "icon": "◈",
+        "moves": []
+      },
+      {
+        "id": 305,
+        "name": "6205-2RS bearing",
+        "pn": "6205-2RS",
+        "kind": "Parts",
+        "sub": "Bearings",
+        "loc": "Building 1",
+        "bin": "A-03-02",
+        "qty": 1,
+        "min": 2,
+        "target": 6,
+        "unit": "each",
+        "purchase": "each",
+        "pack": 1,
+        "vendor": "Industrial Supply",
+        "price": 12.5,
+        "icon": "◎",
+        "moves": []
+      },
+      {
+        "id": 306,
+        "name": "24V DC proximity sensor",
+        "pn": "PROX-M12",
+        "kind": "Parts",
+        "sub": "Electrical",
+        "loc": "Building 2",
+        "bin": "E-02-01",
+        "qty": 4,
+        "min": 2,
+        "target": 5,
+        "unit": "each",
+        "purchase": "each",
+        "pack": 1,
+        "vendor": "Automation Supplier",
+        "price": 48,
+        "icon": "⊕",
+        "moves": []
+      },
+      {
+        "id": 307,
+        "name": "3-pole contactor",
+        "pn": "CONT-3P",
+        "kind": "Parts",
+        "sub": "Electrical",
+        "loc": "Building 1",
+        "bin": "E-01-04",
+        "qty": 3,
+        "min": 1,
+        "target": 3,
+        "unit": "each",
+        "purchase": "each",
+        "pack": 1,
+        "vendor": "Industrial Supply",
+        "price": 62,
+        "icon": "▦",
+        "moves": []
+      },
+      {
+        "id": 308,
+        "name": "Nitrile gloves",
+        "pn": "GLV-L",
+        "kind": "Supplies",
+        "sub": "PPE",
+        "loc": "Building 2",
+        "bin": "Supply room A",
+        "qty": 7,
+        "min": 3,
+        "target": 12,
+        "unit": "box",
+        "purchase": "case",
+        "pack": 10,
+        "vendor": "Industrial Supply",
+        "price": 58,
+        "icon": "◉",
+        "moves": []
+      }
+    ],
+    "pms": [
+      {
+        "id": 401,
+        "name": "Generator quarterly checks",
+        "asset": "Standby Generator 01",
+        "loc": "Building 3",
+        "cat": "Equipment maintenance",
+        "assigned": "Technician",
+        "schedule": "Every 3 months",
+        "next": "2027-02-01",
+        "trigger": "Calendar",
+        "steps": [
+          "Record operating hours",
+          "Inspect battery and fluids"
+        ]
+      },
+      {
+        "id": 402,
+        "name": "Compressor 500-hour service",
+        "asset": "Air Compressor 01",
+        "loc": "Building 1",
+        "cat": "Equipment maintenance",
+        "assigned": "Technician",
+        "schedule": "Every 500 operating hours",
+        "next": "",
+        "trigger": "Runtime",
+        "steps": [
+          "Record hours",
+          "Complete approved service checklist"
+        ]
+      },
+      {
+        "id": 403,
+        "name": "Bathroom cleaning",
+        "asset": "Building 1",
+        "loc": "Building 1",
+        "cat": "Janitorial",
+        "assigned": "Janitorial staff",
+        "schedule": "Weekdays",
+        "next": "2026-12-31",
+        "trigger": "Calendar",
+        "steps": [
+          "Clean fixtures",
+          "Restock supplies"
+        ]
+      },
+      {
+        "id": 404,
+        "name": "Annual crane inspection",
+        "asset": "Shop Crane 01",
+        "loc": "Building 2",
+        "cat": "Safety & compliance",
+        "assigned": "Maintenance manager",
+        "schedule": "Every 1 year",
+        "next": "2027-01-02",
+        "trigger": "Calendar",
+        "steps": [
+          "Arrange inspection",
+          "Attach inspection certificate"
+        ]
+      },
+      {
+        "id": 405,
+        "name": "Cafeteria cleaning",
+        "asset": "Building 1",
+        "loc": "Building 1",
+        "cat": "Janitorial",
+        "assigned": "Janitorial staff",
+        "schedule": "Weekdays",
+        "next": "2026-12-31",
+        "trigger": "Calendar",
+        "steps": [
+          "Clean tables and counters",
+          "Mop floor"
+        ]
+      }
+    ],
+    "prs": [
+      {
+        "id": 272,
+        "status": "Ordered",
+        "date": "2026-12-27",
+        "vendor": "General Supplies Co.",
+        "loc": "Building 1",
+        "erp": "",
+        "expected": "2027-01-02",
+        "notes": "Cafeteria supplies",
+        "lines": [
+          {
+            "item": 302,
+            "name": "Folded napkins",
+            "pn": "DEMO-NAPKIN",
+            "qty": 4,
+            "purchase": "case",
+            "unit": "pack",
+            "pack": 6,
+            "received": 0,
+            "price": 28.85
+          }
+        ]
+      },
+      {
+        "id": 271,
+        "status": "Received",
+        "date": "2026-12-17",
+        "vendor": "Industrial Supply",
+        "loc": "Building 2",
+        "erp": "",
+        "expected": "",
+        "notes": "Stock replenishment",
+        "lines": [
+          {
+            "item": 306,
+            "name": "24V DC proximity sensor",
+            "pn": "PROX-M12",
+            "qty": 2,
+            "purchase": "each",
+            "unit": "each",
+            "pack": 1,
+            "received": 2,
+            "price": 48
+          }
+        ]
+      }
+    ],
+    "vendors": [
+      {
+        "id": 501,
+        "name": "General Supplies Co.",
+        "email": "",
+        "notes": ""
+      },
+      {
+        "id": 502,
+        "name": "Facility Supplies Co.",
+        "email": "",
+        "notes": ""
+      },
+      {
+        "id": 503,
+        "name": "Cleaning Supplies Co.",
+        "email": "",
+        "notes": ""
+      },
+      {
+        "id": 504,
+        "name": "Industrial Supply",
+        "email": "",
+        "notes": ""
+      },
+      {
+        "id": 505,
+        "name": "Automation Supplier",
+        "email": "",
+        "notes": ""
+      }
+    ]
+  }
+}

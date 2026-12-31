@@ -1,0 +1,491 @@
+"""MARS v0.9 local development server (Python standard library + SQLite)."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import html
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from datetime import date, timedelta
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tasks", "inventory": "inventory_items", "prs": "purchase_requests", "vendors": "vendors"}
+BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
+MAX_BYTES = 32 * 1024 * 1024
+SESSION_SECONDS = 12 * 60 * 60
+VERSION = "0.9.0-dev"
+
+
+def json_text(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def empty_state():
+    return {"settings": {"company": "Your Company", "logo": "", "warning": 3, "priorityCount": 7, "priorityNames": ["High Priority", "High Priority", "Medium Priority", "Medium Priority", "Low Priority", "PM", "On Hold"]}, **{k: [] for k in COLLECTIONS}}
+
+
+def demo_state(today=None):
+    fixture = json.loads((ROOT / "server/demo-data.json").read_text(encoding="utf-8"))
+    state = fixture["state"]
+    delta = (today or date.today()) - date.fromisoformat(fixture["seedDate"])
+    for key, fields in (("tasks", ("due", "completed")), ("pms", ("next",)), ("prs", ("date", "expected"))):
+        for row in state[key]:
+            for field in fields:
+                if row.get(field):
+                    try:
+                        row[field] = (date.fromisoformat(row[field]) + delta).isoformat()
+                    except ValueError:
+                        pass
+    # Original UI prototype seed links by name; initialize stable IDs before validation.
+    assets = {(a["name"], a["loc"]): a["id"] for a in state["assets"]}
+    for k in ("tasks", "pms"):
+        for r in state[k]:
+            r["assetId"] = assets.get((r.get("asset"), r.get("loc")))
+    return state
+
+
+class Conflict(Exception):
+    def __init__(self, revision):
+        self.revision = revision
+        super().__init__("Shared records changed in another browser. Reload before saving.")
+
+
+class InvalidState(ValueError):
+    pass
+
+
+def number(value, name, *, minimum=0, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value) or value < minimum or (integer and int(value) != value):
+        raise InvalidState(f"Invalid {name}.")
+    return value
+
+
+def validate_state(state):
+    if not isinstance(state, dict) or set(state) != {"settings", *COLLECTIONS} or not isinstance(state["settings"], dict):
+        raise InvalidState("Invalid state structure.")
+    # Canonicalize on a separate object and reject non-finite numbers.
+    try:
+        state = json.loads(json_text(state))
+    except (ValueError, TypeError, OverflowError, RecursionError) as ex:
+        raise InvalidState("State contains invalid JSON values.") from ex
+    for k in BROWSER_PREFS:
+        state["settings"].pop(k, None)
+    if not isinstance(state["settings"].get("company", ""), str):
+        raise InvalidState("Company name must be text.")
+    number(state["settings"].get("priorityCount", 7), "priority count", minimum=1, integer=True)
+    if state["settings"].get("priorityCount", 7) > 20:
+        raise InvalidState("Priority count exceeds 20.")
+    ids = {}
+    for k in COLLECTIONS:
+        if not isinstance(state[k], list):
+            raise InvalidState(f"{k} must be a list.")
+        ids[k] = set()
+        for r in state[k]:
+            if not isinstance(r, dict):
+                raise InvalidState(f"Invalid {k} record.")
+            rid = r.get("id")
+            if type(rid) is not int or not 1 <= rid <= 2**53-1 or rid in ids[k]:
+                raise InvalidState(f"Invalid or duplicate ID in {k}.")
+            ids[k].add(rid)
+            if k != "prs":
+                field = "title" if k == "tasks" else "name"
+                if not isinstance(r.get(field), str) or not r[field].strip():
+                    raise InvalidState(f"Missing {field} in {k} #{rid}.")
+    for k in ("tasks", "pms"):
+        for r in state[k]:
+            linked = r.get("assetId")
+            if linked is not None and (type(linked) is not int or linked not in ids["assets"]):
+                raise InvalidState(f"Unknown asset in {k} #{r['id']}.")
+            if not isinstance(r.get("steps", []), list):
+                raise InvalidState("Instructions must be a list.")
+    for r in state["inventory"]:
+        qty = number(r.get("qty"), "stock quantity")
+        minimum = number(r.get("min", 0), "minimum")
+        target = number(r.get("target", 0), "restock target")
+        if minimum and target < minimum:
+            raise InvalidState("Restock target must be at least the minimum.")
+        number(r.get("pack", 1), "purchase pack", minimum=1, integer=True)
+        number(r.get("price", 0), "price")
+        if not isinstance(r.get("moves", []), list):
+            raise InvalidState("Stock movements must be a list.")
+        if r.get("kind") not in {"Parts", "Supplies"} or not isinstance(r.get("unit"), str) or not r["unit"].strip():
+            raise InvalidState("Inventory requires type and stock unit.")
+    for r in state["prs"]:
+        if not isinstance(r.get("lines"), list) or not r["lines"]:
+            raise InvalidState("Purchase request requires at least one line.")
+        for line in r["lines"]:
+            if not isinstance(line, dict):
+                raise InvalidState("Invalid purchase request line.")
+            qty = number(line.get("qty"), "purchase quantity", minimum=1, integer=True)
+            received = number(line.get("received", 0), "received quantity", integer=True)
+            number(line.get("pack", 1), "purchase pack", minimum=1, integer=True)
+            if received > qty:
+                raise InvalidState("Received quantity exceeds requested quantity.")
+            item = line.get("item")
+            if item is not None and (type(item) is not int or item not in ids["inventory"]):
+                raise InvalidState("Unknown inventory item in purchase request.")
+    for k in ("assets", "inventory"):
+        for r in state[k]:
+            fields = r.get("customFields", [])
+            if not isinstance(fields, list):
+                raise InvalidState("Custom fields must be a list.")
+            seen = set()
+            for f in fields:
+                if not isinstance(f, dict) or not isinstance(f.get("label"), str) or not f["label"].strip() or f.get("type") not in {"text", "number", "date", "yesno", "multiline"}:
+                    raise InvalidState("Invalid custom field.")
+                fid = f.get("id")
+                if not isinstance(fid, str) or not fid or fid in seen:
+                    raise InvalidState("Missing or duplicate custom field ID.")
+                seen.add(fid)
+    return state
+
+
+class Store:
+    """Versioned record documents; intermediate bridge to record-level domain APIs."""
+    def __init__(self, path, demo=False):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as db, db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), schema_version INTEGER NOT NULL, revision INTEGER NOT NULL, settings TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS record_history (event_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, entity TEXT NOT NULL, record_id INTEGER, operation TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, before_json TEXT, after_json TEXT)")
+            db.execute("CREATE INDEX IF NOT EXISTS history_lookup ON record_history(entity, record_id, revision)")
+            db.execute("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)")
+            for table in COLLECTIONS.values():
+                db.execute(f"CREATE TABLE IF NOT EXISTS {table} (id INTEGER PRIMARY KEY, ordinal INTEGER NOT NULL, payload TEXT NOT NULL)")
+            row = db.execute("SELECT schema_version FROM meta WHERE id=1").fetchone()
+            if row is None:
+                initial = validate_state(demo_state() if demo else empty_state())
+                db.execute("INSERT INTO meta VALUES (1,1,0,?)", (json_text(initial["settings"]),))
+                for key, table in COLLECTIONS.items():
+                    db.executemany(f"INSERT INTO {table}(id,ordinal,payload) VALUES(?,?,?)", [(record["id"], n, json_text(record)) for n, record in enumerate(initial[key])])
+            elif row[0] != 1:
+                raise RuntimeError("Unsupported database schema version; do not downgrade MARS.")
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=15)
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=15000")
+        return db
+
+    def read(self):
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            rev, settings = db.execute("SELECT revision,settings FROM meta WHERE id=1").fetchone()
+            out = {"settings": json.loads(settings)}
+            for key, table in COLLECTIONS.items():
+                out[key] = [json.loads(row[0]) for row in db.execute(f"SELECT payload FROM {table} ORDER BY ordinal,id")]
+            return {"revision": rev, "state": out}
+
+    def replace(self, expected, state):
+        if type(expected) is not int or expected < 0:
+            raise InvalidState("A valid revision is required.")
+        state = validate_state(state)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rev, old_settings = db.execute("SELECT revision,settings FROM meta WHERE id=1").fetchone()
+            if expected != rev:
+                raise Conflict(rev)
+            changed = False
+            new_settings = json_text(state["settings"])
+            if old_settings != new_settings:
+                changed = True
+                self.history(db, rev + 1, "settings", None, "update", old_settings, new_settings)
+            for key, table in COLLECTIONS.items():
+                old = {rid: (ordinal, payload) for rid, ordinal, payload in db.execute(f"SELECT id,ordinal,payload FROM {table}")}
+                proposed_ids = {r["id"] for r in state[key]}
+                if old.keys() - proposed_ids:
+                    raise InvalidState(f"Record deletion is disabled in this development bridge ({key}). Retain records or retire them.")
+                for n, record in enumerate(state[key]):
+                    rid, payload = record["id"], json_text(record)
+                    previous = old.get(rid)
+                    if previous == (n, payload):
+                        continue
+                    changed = True
+                    db.execute(f"INSERT INTO {table}(id,ordinal,payload) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET ordinal=excluded.ordinal,payload=excluded.payload", (rid, n, payload))
+                    if previous is None or previous[1] != payload:
+                        self.history(db, rev + 1, key, rid, "create" if previous is None else "update", previous[1] if previous else None, payload)
+            if changed:
+                rev += 1
+                db.execute("UPDATE meta SET revision=?,settings=? WHERE id=1", (rev, new_settings))
+            return rev
+
+    @staticmethod
+    def history(db, revision, entity, record_id, operation, before, after):
+        db.execute("INSERT INTO record_history(revision,entity,record_id,operation,before_json,after_json) VALUES(?,?,?,?,?,?)", (revision, entity, record_id, operation, before, after))
+
+    def create_session(self):
+        token = secrets.token_urlsafe(32)
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM sessions WHERE expires_at<=?", (int(time.time()),))
+            db.execute("INSERT INTO sessions VALUES(?,?)", (self.hash_token(token), int(time.time()) + SESSION_SECONDS))
+        return token
+
+    @staticmethod
+    def hash_token(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def session_valid(self, token):
+        if not token or len(token) > 128:
+            return False
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT expires_at FROM sessions WHERE token_hash=?", (self.hash_token(token),)).fetchone()
+            return bool(row and row[0] > time.time())
+
+    def revoke(self, token):
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM sessions WHERE token_hash=?", (self.hash_token(token),))
+
+    def backup(self, destination):
+        target = Path(destination)
+        if target.resolve() == self.path.resolve():
+            raise ValueError("Backup destination must be different from the live database.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Refuse to overwrite an existing snapshot. SQLite's online backup includes WAL state.
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        try:
+            with closing(self.connect()) as source, closing(sqlite3.connect(target)) as dest:
+                source.backup(dest)
+                dest.execute("DELETE FROM sessions")
+                dest.commit()
+                if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise RuntimeError("Backup integrity check failed.")
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+        return target
+
+
+class AdminAuth:
+    """One local admin gate for development; actual role enforcement follows."""
+    def __init__(self, password):
+        self.salt = secrets.token_bytes(16)
+        self.digest = self._digest(password)
+        self.lock = threading.Lock()
+        self.attempts = {}
+
+    def _digest(self, password):
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), self.salt, 240_000)
+
+    def verify(self, password, ip):
+        now = time.monotonic()
+        with self.lock:
+            recent = [t for t in self.attempts.get(ip, []) if now - t < 60]
+            if len(recent) >= 6:
+                return None
+            self.attempts[ip] = recent + [now]
+        if len(password) <= 1024 and hmac.compare_digest(self.digest, self._digest(password)):
+            with self.lock:
+                self.attempts.pop(ip, None)
+            return True
+        return False
+
+
+LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="stylesheet" href="/styles.css"><body><main class="local-login"><section><h1>MARS</h1><p>Local development instance</p>MESSAGE<form method="post" action="/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MARS/0.9"
+    def security_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+    def reply(self, status, data, content_type="application/json; charset=utf-8", extra=()):
+        body = data if isinstance(data, bytes) else (json_text(data).encode() if content_type.startswith("application/json") else str(data).encode())
+        self.send_response(status)
+        self.security_headers()
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def redirect(self, location, extra=()):
+        self.reply(HTTPStatus.SEE_OTHER, b"", "text/plain", (("Location", location), *extra))
+
+    def reject(self, status, message):
+        self.reply(status, {"error": message})
+
+    def allowed_host(self):
+        try:
+            host = urlsplit("//" + self.headers.get("Host", "")).hostname
+        except ValueError:
+            return False
+        return host is not None and host.lower() in self.server.allowed_hosts
+
+    def same_origin(self):
+        origin = self.headers.get("Origin")
+        if not origin or origin == "null":
+            return False
+        try:
+            u = urlsplit(origin)
+            return u.scheme in {"http", "https"} and u.netloc.lower() == self.headers.get("Host", "").lower() and not u.path and not u.query and not u.fragment
+        except ValueError:
+            return False
+
+    def session_token(self):
+        try:
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+            return c["mars_session"].value if "mars_session" in c else ""
+        except Exception:
+            return ""
+
+    def authorized(self):
+        return self.server.auth is None or self.server.store.session_valid(self.session_token())
+
+    def require_auth(self, api=False):
+        if self.authorized():
+            return True
+        if api:
+            self.reject(HTTPStatus.UNAUTHORIZED, "Sign in required.")
+        else:
+            self.redirect("/login")
+        return False
+
+    def cookie(self, value, age):
+        secure = "; Secure" if self.server.secure_cookie else ""
+        return f"mars_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
+
+    def request_body(self, limit):
+        raw_len = self.headers.get("Content-Length")
+        try:
+            size = int(raw_len or "-1")
+        except ValueError:
+            size = -1
+        if size < 0 or size > limit:
+            raise InvalidState("Missing or excessive request size.")
+        return self.rfile.read(size)
+
+    def login_page(self, message="", status=200):
+        err = f'<div role="alert" class="warning-callout">{html.escape(message)}</div>' if message else ""
+        self.reply(status, LOGIN_PAGE.replace("MESSAGE", err), "text/html; charset=utf-8")
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        if not self.allowed_host():
+            return self.reject(400, "Unrecognized host. Configure MARS_ALLOWED_HOSTS for an intentional local deployment.")
+        path = urlsplit(self.path).path
+        if path == "/healthz":
+            return self.reply(200, {"status": "ok", "version": VERSION})
+        if path == "/login":
+            return self.redirect("/") if self.authorized() else self.login_page()
+        if path == "/styles.css":
+            return self.reply(200, (ROOT / "web/styles.css").read_bytes(), "text/css; charset=utf-8")
+        if not self.require_auth(path.startswith("/api/")):
+            return
+        if path == "/api/v1/state":
+            return self.reply(200, self.server.store.read())
+        if path in ("/", "/index.html"):
+            page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", '<meta name="mars-runtime" content="server"></head>')
+            return self.reply(200, page, "text/html; charset=utf-8")
+        if path == "/app.js":
+            return self.reply(200, (ROOT / "web/app.js").read_bytes(), "text/javascript; charset=utf-8")
+        return self.reject(404, "Not found.")
+
+    def do_POST(self):
+        if not self.allowed_host() or not self.same_origin():
+            return self.reject(403, "Same-origin requests only.")
+        path = urlsplit(self.path).path
+        if path == "/login":
+            if self.server.auth is None:
+                return self.redirect("/")
+            try:
+                fields = parse_qs(self.request_body(4096).decode("utf-8"))
+            except (ValueError, UnicodeError):
+                return self.login_page("Invalid sign-in request.", 400)
+            result = self.server.auth.verify(fields.get("password", [""])[0], self.client_address[0])
+            if result is None:
+                return self.login_page("Too many attempts. Wait one minute.", 429)
+            if not result:
+                return self.login_page("Incorrect administrator password.", 401)
+            token = self.server.store.create_session()
+            return self.redirect("/", (("Set-Cookie", self.cookie(token, SESSION_SECONDS)),))
+        if path == "/api/v1/logout":
+            self.server.store.revoke(self.session_token())
+            return self.reply(200, {"ok": True}, extra=(("Set-Cookie", self.cookie("", 0)),))
+        return self.reject(404, "Not found.")
+
+    def do_PUT(self):
+        if not self.allowed_host() or not self.same_origin() or self.headers.get("X-MARS-Request") != "1":
+            return self.reject(403, "Same-origin write requests only.")
+        if not self.require_auth(True):
+            return
+        if urlsplit(self.path).path != "/api/v1/state":
+            return self.reject(404, "Not found.")
+        if self.headers.get_content_type() != "application/json":
+            return self.reject(415, "JSON required.")
+        try:
+            packet = json.loads(self.request_body(MAX_BYTES))
+            if not isinstance(packet, dict) or set(packet) != {"revision", "state"}:
+                raise InvalidState("Revision and state required.")
+            rev = self.server.store.replace(packet["revision"], packet["state"])
+            return self.reply(200, {"revision": rev})
+        except Conflict as ex:
+            return self.reply(409, {"error": str(ex), "revision": ex.revision})
+        except (InvalidState, ValueError, UnicodeError, RecursionError) as ex:
+            return self.reject(400, str(ex))
+        except sqlite3.Error:
+            return self.reject(503, "Database write failed. Changes were not confirmed.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", default=os.getenv("MARS_DATA_DIR", str(ROOT / "data")))
+    parser.add_argument("--host", default=os.getenv("MARS_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.getenv("MARS_PORT", "8787")))
+    parser.add_argument("--demo", action="store_true", default=os.getenv("MARS_DEMO_DATA", "0") == "1")
+    parser.add_argument("--dev-no-auth", action="store_true", help="Explicitly disable login for loopback-only development.")
+    parser.add_argument("--backup", type=Path, help="Write a new SQLite backup and exit.")
+    args = parser.parse_args(argv)
+    db_path = Path(args.data_dir) / "mars.sqlite3"
+    if args.backup:
+        if not db_path.is_file():
+            parser.error("No existing MARS database to back up.")
+        print(Store(db_path).backup(args.backup))
+        return
+    password_file = os.getenv("MARS_ADMIN_PASSWORD_FILE")
+    password = Path(password_file).read_text(encoding="utf-8").rstrip("\r\n") if password_file else os.getenv("MARS_ADMIN_PASSWORD", "")
+    if args.dev_no_auth and args.host != "127.0.0.1":
+        parser.error("--dev-no-auth requires --host 127.0.0.1.")
+    if not args.dev_no_auth and len(password) < 12:
+        parser.error("Set MARS_ADMIN_PASSWORD (at least 12 characters) or MARS_ADMIN_PASSWORD_FILE; use --dev-no-auth only for local development.")
+    auth = None if args.dev_no_auth else AdminAuth(password)
+    store = Store(db_path, args.demo)
+    # A restarted server invalidates old sessions, including after admin password changes.
+    with closing(store.connect()) as db, db:
+        db.execute("DELETE FROM sessions")
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server.store, server.auth = store, auth
+    server.allowed_hosts = {v.strip().lower() for v in os.getenv("MARS_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if v.strip()}
+    server.secure_cookie = os.getenv("MARS_SECURE_COOKIE", "0") == "1"
+    print(f"MARS {VERSION} listening on {args.host}:{args.port}. Database: {db_path}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
