@@ -28,7 +28,8 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.13.0"
+LOGIN_CHALLENGE_SECONDS = 15 * 60
+VERSION = "0.13.1"
 INGRESS_SUPERVISOR = "172.30.32.2"
 INGRESS_PREFIX = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]{1,256}")
 
@@ -402,6 +403,7 @@ class AdminAuth:
     """One local admin gate for development; actual role enforcement follows."""
     def __init__(self, password):
         self.salt = secrets.token_bytes(16)
+        self.csrf_key = secrets.token_bytes(32)
         self.digest = self._digest(password)
         self.lock = threading.Lock()
         self.attempts = {}
@@ -423,11 +425,11 @@ class AdminAuth:
         return False
 
 
-LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="icon" type="image/png" sizes="32x32" href="MARS_BASE/favicon.png?v=1"><link rel="apple-touch-icon" sizes="180x180" href="MARS_BASE/apple-touch-icon.png?v=1"><link rel="stylesheet" href="MARS_BASE/styles.css"><body><main class="local-login"><section><div class="login-brand"><img src="MARS_BASE/mars-icon.png?v=1" alt="" width="52" height="52"><h1>MARS</h1></div><p>Local development instance</p>MESSAGE<form method="post" action="MARS_BASE/login"><label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
+LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MARS — Sign in</title><link rel="icon" type="image/png" sizes="32x32" href="MARS_BASE/favicon.png?v=1"><link rel="apple-touch-icon" sizes="180x180" href="MARS_BASE/apple-touch-icon.png?v=1"><link rel="stylesheet" href="MARS_BASE/styles.css"><body><main class="local-login"><section><div class="login-brand"><img src="MARS_BASE/mars-icon.png?v=1" alt="" width="52" height="52"><h1>MARS</h1></div><p>Local development instance</p>MESSAGE<form method="post" action="MARS_BASE/login">CHALLENGE<label>Administrator password<input type="password" name="password" autocomplete="current-password" required autofocus></label><button type="submit" class="btn primary">Sign in</button></form></section></main></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.13.0"
+    server_version = "MARS/0.13.1"
     timeout = 15
 
     def ingress_context(self):
@@ -503,27 +505,58 @@ class Handler(BaseHTTPRequestHandler):
             return False
         try:
             u = urlsplit(source)
-            context = self.ingress_context()
-            authority = context[1] if context else valid_authority(self.headers.get("Host", ""))
+            authority = valid_authority(self.headers.get("Host", ""))
             same_host = u.scheme in {"http", "https"} and authority and valid_authority(u.netloc) == authority
-            # The HA Link tunnel can terminate TLS before Core sees a request.
-            # Accept HTTPS at the browser when the trusted proxy reports HTTP,
-            # but never downgrade a proxy-reported HTTPS origin to HTTP.
-            if context and context[2] == "https" and u.scheme != "https":
-                return False
-            if context and from_referrer and not u.path.startswith(context[0] + "/"):
-                return False
             return bool(same_host and (from_referrer or (not u.path and not u.query and not u.fragment)))
         except ValueError:
             return False
 
-    def session_token(self):
+    def cookie_value(self, name):
         try:
             c = SimpleCookie(self.headers.get("Cookie", ""))
-            name = self.session_name()
             return c[name].value if name in c else ""
         except Exception:
             return ""
+
+    def session_token(self):
+        return self.cookie_value(self.session_name())
+
+    def ingress_csrf(self, purpose, binding, supplied=None):
+        """Sign browser-specific credentials, not the proxy's rewritten host."""
+        if not self.ingress_context() or not self.server.auth or not binding:
+            return None if supplied is None else False
+        # Domain separation also prevents reusing a token across ingress paths.
+        message = f"{purpose}:{self.base_path()}:{binding}".encode()
+        expected = hmac.new(self.server.auth.csrf_key, message, hashlib.sha256).hexdigest()
+        if supplied is None:
+            return expected
+        # Fetch Metadata is browser-controlled. A missing header (older browser
+        # or proxy) is safe only with the valid, browser-bound signed challenge.
+        site = self.headers.get("Sec-Fetch-Site")
+        if site is not None and site.lower() != "same-origin":
+            return False
+        return bool(re.fullmatch(r"[0-9a-f]{64}", supplied) and hmac.compare_digest(expected, supplied))
+
+    def valid_ingress_login(self, token):
+        challenge = self.cookie_value("mars_ingress_login")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}\.[0-9]{1,12}", challenge):
+            self.log_message("Ingress sign-in verification: missing or malformed challenge cookie")
+            return False
+        expires = int(challenge.rsplit(".", 1)[1])
+        if not 0 < expires - time.time() <= LOGIN_CHALLENGE_SECONDS:
+            self.log_message("Ingress sign-in verification: challenge expired")
+            return False
+        verified = self.ingress_csrf("login", challenge, token)
+        if not verified:
+            # Never log cookies, tokens, password, external URLs or ingress path.
+            self.log_message("Ingress sign-in verification: %s",
+                             "non-same-origin browser context" if self.headers.get("Sec-Fetch-Site", "same-origin").lower() != "same-origin"
+                             else "missing or invalid proof")
+        return verified
+
+    def valid_ingress_write(self):
+        return self.authorized() and self.ingress_csrf(
+            "session", self.session_token(), self.headers.get("X-MARS-CSRF", ""))
 
     def authorized(self):
         return self.server.auth is None or self.server.store.session_valid(self.session_token())
@@ -537,11 +570,11 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect("/login")
         return False
 
-    def cookie(self, value, age):
+    def cookie(self, value, age, name=None):
         context = self.ingress_context()
-        source = self.headers.get("Origin") or self.headers.get("Referer", "")
-        secure = "; Secure" if self.server.secure_cookie or (context and (context[2] == "https" or source.startswith("https://"))) else ""
-        return f"{self.session_name()}={value}; Path={self.base_path()}/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
+        sources = (self.headers.get("Origin", ""), self.headers.get("Referer", ""))
+        secure = "; Secure" if self.server.secure_cookie or (context and (context[2] == "https" or any(s.startswith("https://") for s in sources))) else ""
+        return f"{name or self.session_name()}={value}; Path={self.base_path()}/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
 
     def request_body(self, limit):
         raw_len = self.headers.get("Content-Length")
@@ -555,7 +588,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def login_page(self, message="", status=200):
         err = f'<div role="alert" class="warning-callout">{html.escape(message)}</div>' if message else ""
-        self.reply(status, LOGIN_PAGE.replace("MARS_BASE", self.base_path()).replace("MESSAGE", err), "text/html; charset=utf-8")
+        extra = ()
+        hidden = ""
+        if self.ingress_context():
+            challenge = f"{secrets.token_urlsafe(32)}.{int(time.time()) + LOGIN_CHALLENGE_SECONDS}"
+            signed = self.ingress_csrf("login", challenge)
+            hidden = f'<input type="hidden" name="csrf" value="{signed}">'
+            extra = (("Set-Cookie", self.cookie(challenge, LOGIN_CHALLENGE_SECONDS, "mars_ingress_login")),)
+        self.reply(status, LOGIN_PAGE.replace("MARS_BASE", self.base_path()).replace("MESSAGE", err).replace("CHALLENGE", hidden),
+                   "text/html; charset=utf-8", extra)
 
     def do_HEAD(self):
         self.do_GET()
@@ -585,7 +626,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/v1/state":
             return self.reply(200, self.server.store.read())
         if path in ("/", "/index.html"):
-            page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", f'<meta name="mars-runtime" content="server"><meta name="mars-base-path" content="{self.base_path()}"></head>')
+            csrf = self.ingress_csrf("session", self.session_token()) or ""
+            page = (ROOT / "web/index.html").read_text(encoding="utf-8").replace("</head>", f'<meta name="mars-runtime" content="server"><meta name="mars-base-path" content="{self.base_path()}"><meta name="mars-csrf" content="{csrf}"></head>')
             return self.reply(200, page, "text/html; charset=utf-8")
         if path in ("/app.js", "/metrics.js"):
             return self.reply(200, (ROOT / "web" / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
@@ -593,7 +635,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if not self.allowed_host() or not self.same_origin(login=path == "/login"):
+        if not self.allowed_host():
+            return self.reject(403, "Same-origin requests only.")
+        ingress = self.ingress_context()
+        if not ingress and not self.same_origin(login=path == "/login"):
             return self.reject(403, "Same-origin requests only.")
         if path == "/login":
             if self.server.auth is None:
@@ -602,6 +647,8 @@ class Handler(BaseHTTPRequestHandler):
                 fields = parse_qs(self.request_body(4096).decode("utf-8"))
             except (ValueError, UnicodeError):
                 return self.login_page("Invalid sign-in request.", 400)
+            if ingress and not self.valid_ingress_login(fields.get("csrf", [""])[0]):
+                return self.login_page("Sign-in verification expired or was blocked. Please try again.", 403)
             result = self.server.auth.verify(fields.get("password", [""])[0], self.client_address[0])
             if result is None:
                 return self.login_page("Too many attempts. Wait one minute.", 429)
@@ -610,15 +657,22 @@ class Handler(BaseHTTPRequestHandler):
             token = self.server.store.create_session()
             return self.redirect("/", (("Set-Cookie", self.cookie(token, SESSION_SECONDS)),))
         if path == "/api/v1/logout":
+            if ingress and not self.valid_ingress_write():
+                return self.reject(403, "Session verification failed. Reload MARS and sign in again.")
             self.server.store.revoke(self.session_token())
             return self.reply(200, {"ok": True}, extra=(("Set-Cookie", self.cookie("", 0)),))
         return self.reject(404, "Not found.")
 
     def do_PUT(self):
-        if not self.allowed_host() or not self.same_origin() or self.headers.get("X-MARS-Request") != "1":
+        if not self.allowed_host() or self.headers.get("X-MARS-Request") != "1":
+            return self.reject(403, "Same-origin write requests only.")
+        ingress = self.ingress_context()
+        if not ingress and not self.same_origin():
             return self.reject(403, "Same-origin write requests only.")
         if not self.require_auth(True):
             return
+        if ingress and not self.valid_ingress_write():
+            return self.reject(403, "Session verification failed. Reload MARS and sign in again.")
         if urlsplit(self.path).path != "/api/v1/state":
             return self.reject(404, "Not found.")
         if self.headers.get_content_type() != "application/json":
