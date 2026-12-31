@@ -76,6 +76,25 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"status": "ok", "version": VERSION})
         self.assertEqual(self.request("GET", "/api/v1/state", host="bad.invalid")[0], 400)
 
+    def test_login_origin_policy(self):
+        status, headers, _ = self.request("GET", "/login")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Referrer-Policy"], "same-origin")
+        body = b"password=only-a-test-password"
+        form = {"Content-Type": "application/x-www-form-urlencoded"}
+        for rejected in (
+            {},
+            {"Origin": "null", "Referer": "http://mars.local:8787/login"},
+            {"Origin": "http://other.invalid", "Referer": "http://mars.local:8787/login"},
+            {"Referer": "http://other.invalid/login"},
+            {"Referer": "http://mars.local:8788/login"},
+            {"Referer": "http://mars.local:8787/login", "Sec-Fetch-Site": "cross-site"},
+        ):
+            self.assertEqual(self.request("POST", "/login", body, {**form, **rejected})[0], 403)
+        self.assertEqual(self.request("POST", "/login", body,
+                         {**form, "Referer": "http://mars.local:8787/login",
+                          "Sec-Fetch-Site": "same-origin"})[0], 303)
+
     def test_complete_login_and_save_flow(self):
         self.assertEqual(self.request("GET", "/api/v1/state")[0], 401)
         auth_headers = {"Origin": "http://mars.local:8787", "Content-Type": "application/x-www-form-urlencoded"}

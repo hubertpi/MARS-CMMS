@@ -18,6 +18,10 @@ jobs:
         run: node --check mars/web/app.js
       - name: Build shared image
         run: docker build -t mars-test:ci mars
+      - name: Prepare browser regression test
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mars-browser"
+          "$RUNNER_TEMP/mars-browser/bin/python" -m pip install selenium==4.32.0
       - name: Standalone Docker smoke test
         shell: bash
         run: |
@@ -27,6 +31,7 @@ jobs:
           docker volume create mars-ci-data
           docker run -d --name mars-ci --init -p 127.0.0.1:8787:8787 -v mars-ci-data:/data -e MARS_ADMIN_PASSWORD="$MARS_SMOKE_PASSWORD" -e MARS_DEMO_DATA=1 mars-test:ci
           python3 tests/smoke_http.py
+          "$RUNNER_TEMP/mars-browser/bin/python" tests/smoke_browser.py
           docker restart mars-ci
           python3 tests/smoke_http.py --verify-persisted
       - name: Home Assistant options and data-layout smoke test

@@ -26,7 +26,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 
 def json_text(value):
@@ -299,13 +299,16 @@ LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.10"
+    server_version = "MARS/0.10.1"
     timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # no-referrer can cause a normal HTML form POST to send Origin: null.
+        # same-origin preserves the login's own origin but never shares the
+        # referrer with external sites.
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
     def reply(self, status, data, content_type="application/json; charset=utf-8", extra=()):
@@ -333,13 +336,18 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return host is not None and host.lower() in self.server.allowed_hosts
 
-    def same_origin(self):
+    def same_origin(self, *, login=False):
         origin = self.headers.get("Origin")
-        if not origin or origin == "null":
+        # Older browsers can omit Origin on same-site form submissions.
+        # A present but null or foreign Origin is never accepted.
+        from_referrer = origin is None and login
+        source = self.headers.get("Referer") if from_referrer else origin
+        if not source or source == "null" or self.headers.get("Sec-Fetch-Site") == "cross-site":
             return False
         try:
-            u = urlsplit(origin)
-            return u.scheme in {"http", "https"} and u.netloc.lower() == self.headers.get("Host", "").lower() and not u.path and not u.query and not u.fragment
+            u = urlsplit(source)
+            same_host = u.scheme in {"http", "https"} and u.netloc.lower() == self.headers.get("Host", "").lower()
+            return same_host and (from_referrer or (not u.path and not u.query and not u.fragment))
         except ValueError:
             return False
 
@@ -407,9 +415,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.reject(404, "Not found.")
 
     def do_POST(self):
-        if not self.allowed_host() or not self.same_origin():
-            return self.reject(403, "Same-origin requests only.")
         path = urlsplit(self.path).path
+        if not self.allowed_host() or not self.same_origin(login=path == "/login"):
+            return self.reject(403, "Same-origin requests only.")
         if path == "/login":
             if self.server.auth is None:
                 return self.redirect("/")
