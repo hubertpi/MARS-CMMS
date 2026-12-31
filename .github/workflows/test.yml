@@ -15,7 +15,10 @@ jobs:
       - name: Unit and HTTP handler tests
         run: python3 -m unittest discover -s tests -v
       - name: Check JavaScript
-        run: node --check mars/web/app.js
+        run: |
+          node --check mars/web/app.js
+          node --check mars/web/metrics.js
+          node tests/test_metrics.js
       - name: Build shared image
         run: docker build -t mars-test:ci mars
       - name: Prepare browser regression test

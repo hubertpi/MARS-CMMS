@@ -193,3 +193,13 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border-color:var(--
 .modal>form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;}
 .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-padding:14px;}
 .modal-body input,.modal-body select,.modal-body textarea,.asset-picker-toggle{scroll-margin-block:12px;}
+
+/* On-demand reliability reports, matching both themes. */
+.report-section{display:grid;gap:14px}.report-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;padding:12px}
+.report-stat{min-height:86px;box-shadow:none;cursor:default;padding:12px;border:1px solid var(--line);background:var(--surface2)}
+.report-stat .stat-value{font-size:24px;white-space:nowrap}.report-stat .stat-footer{font-size:11px;line-height:1.35;white-space:normal}
+.report-table th{white-space:nowrap}.report-table td{vertical-align:top}.report-table td .sub{max-width:170px;white-space:normal}.report-table .record-link{white-space:normal;text-align:left}
+.report-details>summary,.report-settings>summary{cursor:pointer;font-weight:700;color:var(--accent);padding:12px;border-radius:5px}.report-details[open]>summary{border-bottom:1px solid var(--line)}
+.report-notes p{margin:0 0 9px;line-height:1.5}.report-settings{border:1px solid var(--line);border-radius:5px}.report-settings>.form-grid{padding:10px}
+.asset-report>.section-content{padding:10px}.asset-report>p{margin:8px 10px}.report-section .panel-body{line-height:1.45}
+@media(max-width:520px){.report-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}.report-stat{padding:9px}.report-stat .stat-value{font-size:20px}}

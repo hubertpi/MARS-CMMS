@@ -112,6 +112,23 @@ class WorkOrderWorkflowTests(unittest.TestCase):
         self.save(packet)
         self.assertEqual(self.packet()[1]["completion"]["downtimeMinutes"], 7)
 
+    def test_optional_asset_reliability_settings(self):
+        packet = self.store.read()
+        asset = packet["state"]["assets"][0]
+        asset["weeklyOperatingHours"] = 169
+        asset["statsSince"] = "2026-12-01"
+        with self.assertRaises(InvalidState):
+            self.save(packet)
+        asset["weeklyOperatingHours"] = 116
+        asset["statsSince"] = ""
+        with self.assertRaises(InvalidState):
+            self.save(packet)
+        asset["statsSince"] = "2026-12-01"
+        self.save(packet)
+        saved = self.store.read()["state"]["assets"][0]
+        self.assertEqual(saved["weeklyOperatingHours"], 116)
+        self.assertEqual(saved["statsSince"], "2026-12-01")
+
     def test_incomplete_instructions_acknowledged(self):
         packet, task = self.packet(101)
         self.completion(task)

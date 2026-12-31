@@ -107,7 +107,11 @@ with webdriver.Chrome(service=service, options=options) as browser:
     browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="completeTask"]').click()
     complete_dialog()
     fill("laborMinutes", 20)
+    assert not browser.find_element(By.ID, "completionDowntimeDuration").is_displayed()
     choose("completionDowntime", "yes")
+    assert browser.find_element(By.ID, "completionDowntimeDuration").is_displayed()
+    assert browser.find_element(By.NAME, "downHours").get_property("required")
+    assert browser.find_element(By.NAME, "downMinutes").get_property("required")
     fill("downMinutes", 10)
     browser.find_element(By.CSS_SELECTOR, ".modal .asset-picker-toggle").click()
     browser.find_element(By.CSS_SELECTOR, '.modal [data-action="assetPick:asset:204"]').click()
@@ -115,5 +119,29 @@ with webdriver.Chrome(service=service, options=options) as browser:
     saved()
     assert task_is(lambda t,p: t["status"] == "Completed" and t["assetId"] == 204
                    and t["completion"]["laborMinutes"] == 20 and t["completion"]["downtimeMinutes"] == 10)
-    print("Real browser hold, release, completion, reopen and building label tests passed.")
+    assert task_is(lambda t,p: t["completion"]["reportContext"]["loc"] == "Building 2")
+    browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="closeDrawer"]').click()
+    if browser.execute_script("return window.matchMedia('(max-width:820px)').matches"):
+        browser.find_element(By.CSS_SELECTOR, "button.menu-toggle").click()
+    browser.find_element(By.CSS_SELECTOR, 'button[data-action="nav:reports"]').click()
+    wait.until(lambda d: d.find_element(By.ID, "reportDays"))
+    assert "Equipment reliability" in browser.find_element(By.CSS_SELECTOR, ".content").text
+    report_row = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, 'table.report-table button[data-action="related:asset:204"]'))
+    assert "0.17 h" in report_row.find_element(By.XPATH, "./ancestor::tr").text
+    choose("reportDays", "7")
+    assert browser.find_element(By.CSS_SELECTOR, 'table.report-table button[data-action="related:asset:204"]')
+    browser.find_element(By.CSS_SELECTOR, 'table.report-table button[data-action="related:asset:204"]').click()
+    assert "Reliability" in browser.find_element(By.CSS_SELECTOR, ".drawer").text
+    browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="editAsset:204"]').click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".modal .report-settings summary")).click()
+    fill("weeklyOperatingHours", 70)
+    tracking = browser.find_element(By.CSS_SELECTOR, '.modal input[name="statsSince"]').find_element(By.XPATH, "./..").find_element(By.CSS_SELECTOR, '[data-date-text]')
+    tracking.send_keys("12/01/2020")
+    browser.find_element(By.NAME, "weeklyOperatingHours").click()
+    browser.find_element(By.CSS_SELECTOR, ".modal button[type=submit]").click()
+    saved()
+    packet = read_packet()
+    crane = next(a for a in packet["state"]["assets"] if a["id"] == 204)
+    assert crane["weeklyOperatingHours"] == 70 and crane["statsSince"] == "2020-12-01"
+    print("Real browser hold, release, completion, reopen, building label and reporting tests passed.")
 print("Real browser login and authenticated UI smoke test passed.")

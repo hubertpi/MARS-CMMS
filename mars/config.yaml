@@ -1,6 +1,6 @@
 name: MARS CMMS
 description: Local maintenance, assets, scheduling, inventory and purchase requests
-version: "0.11.1"
+version: "0.12.0"
 slug: mars
 url: https://github.com/hubertpi/MARS-CMMS
 arch:
