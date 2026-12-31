@@ -65,7 +65,7 @@ with webdriver.Chrome(service=service, options=options) as browser:
         return task if task and predicate(task, packet) else False
 
     def saved():
-        wait.until(lambda d: d.find_element(By.ID, "syncStatus").get_attribute("class").find("sync-ok") >= 0)
+        wait.until(lambda d: d.execute_script("return !!document.querySelector('#syncStatus.sync-ok')"))
 
     def choose(id, value):
         Select(wait.until(lambda d: d.find_element(By.ID, id))).select_by_value(value)
@@ -167,6 +167,34 @@ with webdriver.Chrome(service=service, options=options) as browser:
     crane = next(a for a in packet["state"]["assets"] if a["id"] == 204)
     assert crane["weeklyOperatingHours"] == 70 and crane["statsSince"] == "2020-12-01"
     print("Real browser hold, release, completion, reopen, building label and reporting tests passed.")
+    # Exercise actual account and file workflows on standalone Chrome in
+    # addition to the existing host/Ingress work-order regression.
+    if not frame_url:
+        browser.execute_script("setPage('settings')")
+        wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR,'[data-action="account:0"]'))).click()
+        fill("username","qa-technician")
+        fill("name","QA Technician")
+        fill("password","qa-technician-example-password")
+        browser.find_element(By.CSS_SELECTOR,".modal button[type=submit]").click()
+        wait.until(lambda d:d.execute_script("return accounts.some(u=>u.username==='qa-technician')"))
+        browser.execute_script("setPage('work');openDrawer('task',101)")
+        file_input=wait.until(lambda d:d.find_element(By.CSS_SELECTOR,'input[data-record-file="tasks:101"]'))
+        file_input.send_keys(os.path.abspath("mars/web/favicon.png"))
+        wait.until(lambda d:d.execute_script("return attachments.some(a=>a.recordId===101&&a.name==='favicon.png')"))
+        assert wait.until(lambda d:d.execute_script("return document.querySelector('.attachment-tile img')?.naturalWidth===32"))
+        browser.execute_script("serverAction('syncLogout')")
+        wait.until(lambda d:d.find_element(By.NAME,"username")).clear()
+        fill("username","qa-technician")
+        fill("password","qa-technician-example-password")
+        browser.find_element(By.CSS_SELECTOR,"form button[type=submit]").click()
+        wait.until(lambda d:d.execute_script("return !!document.querySelector('.topbar')"))
+        assert "QA Technician" in browser.find_element(By.CSS_SELECTOR,".top-profile").text
+        assert not browser.find_elements(By.CSS_SELECTOR,'[data-action="nav:settings"] + [data-action="nav:purchases"]')
+        assert not browser.find_elements(By.CSS_SELECTOR,'[data-action="nav:purchases"]')
+        assert read_packet()["user"]["role"]=="Technician"
+        assert not read_packet()["state"]["prs"]
+        assert browser.find_element(By.CSS_SELECTOR,'[data-action="task:101"]')
+        print("Named account, scoped UI and real image upload passed.")
     if frame_url:
         # Run the actual UI logout action and verify the redirect stays within the iframe.
         browser.execute_script("serverAction('syncLogout')")

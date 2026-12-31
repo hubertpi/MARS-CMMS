@@ -337,11 +337,12 @@ class Store:
                 for record in initial["tasks"]:
                     if task_held(record, initial["settings"]):
                         record["due"] = ""
-                db.execute("INSERT INTO meta VALUES (1,1,0,?)", (json_text(initial["settings"]),))
+                db.execute("INSERT INTO meta VALUES (1,2,0,?)", (json_text(initial["settings"]),))
                 for key, table in COLLECTIONS.items():
                     db.executemany(f"INSERT INTO {table}(id,ordinal,payload) VALUES(?,?,?)", [(record["id"], n, json_text(record)) for n, record in enumerate(initial[key])])
-            elif row[0] != 1:
+            elif row[0] not in (1,2):
                 raise RuntimeError("Unsupported database schema version; do not downgrade MARS.")
+            db.execute("UPDATE meta SET schema_version=2 WHERE id=1")
             # Normalize the historical prototype's string/partial steps once.
             for table in ("work_orders","scheduled_tasks"):
                 for rid,payload in db.execute(f"SELECT id,payload FROM {table}").fetchall():
@@ -443,7 +444,7 @@ class Store:
                 if previous is None:
                     if not importing:
                         record.setdefault("createdAt",utcnow())
-                        record.setdefault("created",today)
+                        record["created"]=today
                     if record.get("type")=="Work request":
                         record.setdefault("requesterId",(actor or ADMIN)["id"])
                         record.setdefault("requestReview","Pending")
