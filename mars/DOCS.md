@@ -6,6 +6,7 @@
 2. On the **Configuration** tab, set:
    - **admin_password**: a unique password of at least 12 characters.
    - **allowed_hosts**: comma-separated exact hostnames/IPs used in browser URLs, without protocol or port. Include your Home Assistant LAN IP (for example `192.168.1.50`) and/or its local DNS hostname.
+   - **time_zone**: operational timezone (default America/Chicago); used for work order due dates and completions.
    - **demo_data**: leave enabled for fictional records; set to false *before first startup* for a blank test workspace. Changing it afterwards does not reset existing records.
 3. Save the configuration, then start the app.
 4. Select **Open Web UI**, or browse to `http://<HA-IP>:8787/` from your test computer. If port 8787 conflicts, choose another external port in the app Network configuration; the internal port remains 8787.

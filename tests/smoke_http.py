@@ -22,7 +22,7 @@ def request(path, method="GET", body=None, headers=None):
 for n in range(45):
     try:
         with request("/healthz") as response:
-            assert json.load(response)["version"] == "0.10.1"
+            assert json.load(response)["version"] == "0.11.0"
         break
     except (OSError, urllib.error.URLError):
         if n == 44:
@@ -46,7 +46,7 @@ if args.verify_persisted:
     assert packet["revision"] > 0
 else:
     packet["state"]["settings"]["company"] = expected
-    with request("/api/v1/state", "PUT", json.dumps(packet).encode(),
+    with request("/api/v1/state", "PUT", json.dumps({"revision": packet["revision"], "state": packet["state"]}).encode(),
                  {"Origin": base, "X-MARS-Request": "1", "Content-Type": "application/json"}) as response:
         assert json.load(response)["revision"] == packet["revision"] + 1
 print("HTTP container smoke test passed.")

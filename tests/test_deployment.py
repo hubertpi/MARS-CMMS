@@ -110,7 +110,7 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         packet = json.loads(body)
         packet["state"]["settings"]["company"] = "Example test company"
-        payload = json.dumps(packet).encode()
+        payload = json.dumps({"revision": packet["revision"], "state": packet["state"]}).encode()
         write = {**cookie, "Origin": "http://mars.local:8787", "X-MARS-Request": "1",
                  "Content-Type": "application/json"}
         self.assertEqual(self.request("PUT", "/api/v1/state", payload, {**write, "Origin":"http://other.invalid"})[0], 403)

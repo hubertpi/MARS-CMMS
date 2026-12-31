@@ -1,8 +1,14 @@
-# v0.10 development backend
+# v0.11 development backend
 
 ## Why SQLite first?
 
 SQLite in WAL mode makes a single-container local installation practical and provides durable ACID transactions without requiring a second database service. This is an initial record-document bridge, not a claim that all production domain invariants are implemented. Each primary collection has its own table keyed by a stable numeric ID; payloads are JSON to preserve record-local metadata and the v0.8 UI. The schema version is in `meta`; a later migration can normalize operational fields and relationships without copying arbitrary custom fields to other records. PostgreSQL is an option if actual deployment needs exceed this topology, not a prerequisite for the prototype.
+
+## Work order workflow (v0.11)
+
+Held work is recognized by the On hold status (including legacy Waiting) or a numbered priority named On Hold. While held, the API derives today as its effective date but SQLite stores an empty due date, avoiding daily record edits/history churn. Releasing the hold sets the due date to the server's operational day, even across midnight or a restart, and excludes held work from urgency calculations. The time zone uses `MARS_TIME_ZONE` (Home Assistant option `time_zone`), then `TZ`, default America/Chicago.
+
+Completion transitions now require a valid acknowledgement, including total labor minutes, explicit downtime decision with asset/duration if applicable, asset association or explicit no-asset choice, and acknowledgement of incomplete required steps. Historical completions from prior versions remain valid. Notes are optional. Record history preserves prior state before reopen; the UI also archives completion summaries when reopening. Labor is one total per completion for now; individual user time entries follow real accounts. The state bridge validates closure fields on a new completion and returns any authoritative due-date corrections.
 
 ## API
 

@@ -175,3 +175,14 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border-color:var(--
 /* Shared local database status and administrator login */
 .sync-bar{padding:5px 22px;display:flex;align-items:center;justify-content:space-between;gap:9px;border-bottom:1px solid var(--line);background:var(--surface);font-size:11px;color:var(--muted);min-height:38px}.sync-bar>span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.sync-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success)}.sync-bar.sync-pending .sync-dot{background:var(--warning)}.sync-bar.sync-error{background:var(--danger-bg);color:var(--danger)}.sync-bar.sync-error .sync-dot{background:var(--danger)}.sync-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.sync-actions .btn{min-height:23px;padding:2px 6px;font-size:10px}.local-login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}.local-login>section{width:min(390px,100%);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:26px;box-shadow:var(--shadow)}.local-login h1{color:var(--accent);font-size:30px;letter-spacing:1px;margin:0 0 8px}.local-login p{color:var(--muted);margin:8px 0 20px}.local-login form{display:flex;flex-direction:column;gap:14px}.local-login label{display:flex;flex-direction:column;gap:5px;font-weight:650;font-size:13px}.local-login input{width:100%}.local-login button{align-self:flex-end}
 @media(max-width:640px){.sync-bar{padding:5px 10px;flex-wrap:wrap}.sync-actions{justify-content:flex-end}}
+
+/* Compact completion acknowledgement and paused due-date fields. */
+.held-date{height:36px;border:1px solid var(--line);border-radius:5px;background:var(--surface-2,var(--surface));}
+.completion-form{display:grid;gap:12px;}
+.completion-intro{display:grid;gap:4px;border-bottom:1px solid var(--line);padding-bottom:10px;}
+.completion-block{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);}
+.completion-block h3{font-size:14px;margin:0;}
+.duration-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.completion-check{display:flex;align-items:center;gap:8px;margin-top:8px;}
+.completion-notes{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;}
+.completion-form [hidden]{display:none!important;}

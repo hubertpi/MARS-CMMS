@@ -9,6 +9,7 @@ import re
 import sys
 
 from mars import main
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 SERVICE_UID = 10001
 SERVICE_GID = 10001
@@ -41,7 +42,15 @@ def addon_environment(options, data_root=Path("/data")):
     demo = options.get("demo_data", True)
     if type(demo) is not bool:
         raise ValueError("demo_data must be true or false.")
+    zone = options.get("time_zone", os.getenv("TZ") or "America/Chicago")
+    try:
+        if not isinstance(zone, str):
+            raise ValueError()
+        ZoneInfo(zone)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise ValueError("time_zone must be an IANA timezone, such as America/Chicago.") from exc
     return {
+        "MARS_TIME_ZONE": zone,
         "MARS_ADMIN_PASSWORD": password,
         "MARS_ALLOWED_HOSTS": hosts(options.get("allowed_hosts", "")),
         "MARS_DEMO_DATA": "1" if demo else "0",

@@ -8,6 +8,7 @@ services:
       - mars-data:/data
     environment:
       MARS_ADMIN_PASSWORD: ${MARS_ADMIN_PASSWORD:?Set MARS_ADMIN_PASSWORD in a local .env file}
+      MARS_TIME_ZONE: ${MARS_TIME_ZONE:-America/Chicago}
       MARS_DEMO_DATA: ${MARS_DEMO_DATA:-1}
       MARS_ALLOWED_HOSTS: ${MARS_ALLOWED_HOSTS:-localhost,127.0.0.1}
     restart: unless-stopped

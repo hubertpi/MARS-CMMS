@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — work order completion and hold behavior
+
+- On-hold work has no visible due date or overdue warning; release assigns the operational date.
+- Acknowledge labor, unplanned downtime, asset association, incomplete instructions and optional notes before completion.
+- Show completion history and remove duplicate building names from work order list cells.
+- Configurable operational timezone, default America/Chicago.
+
 ## 0.10.1 — login hotfix
 
 - Preserve same-origin browser login form submissions while still blocking cross-origin requests.

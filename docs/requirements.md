@@ -16,7 +16,7 @@ MARS is an original, local-first CMMS. One installation can serve multiple locat
 
 ## Implementation milestones
 
-Current development status: v0.10 packages the shared server and UI for Home Assistant and standalone Docker, with a private persistent database. Individual accounts, record-level services, attachments, scheduling and purchasing automation remain open. Live installation and restore testing are still required.
+Current development status: v0.11 adds work-order hold/release and completion acknowledgements, and packages the shared server and UI for Home Assistant and standalone Docker, with a private persistent database. Individual accounts, record-level services, attachments, scheduling and purchasing automation remain open. Live installation and restore testing are still required.
 
 1. Preserve tested v0.8 UI as a reproducible baseline.
 2. Persistent local server: versioned data, database transactions, state validation, backups, safe synchronization; maintain zero-install static prototype mode.

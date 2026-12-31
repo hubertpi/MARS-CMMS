@@ -2,7 +2,7 @@
 
 A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.10.1 — experimental, persistent development preview, not yet production-ready.**
+**Status: v0.11.0 — experimental, persistent development preview, not yet production-ready.**
 
 ## Run on a test PC
 
@@ -48,13 +48,14 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory mars/web
 
 The static UI uses the original browser-local demo storage and never silently imports it into the shared database.
 
-## What works in v0.10
+## What works in v0.11
 
 - v0.8 work order, asset, scheduled task, inventory, purchase-request and record-local metadata UI.
 - Shared SQLite record tables, transaction commits, and revision-based stale-write rejection.
 - Record change history (before/after documents); a single administrator password gate for local development. Role preview is **not** access control.
 - Browser-local preferences, visible save status, safe retry/refresh/export of unsaved edits after errors.
 - SQLite online backup, including transactionally committed data.
+- On-hold tasks have blank due dates and resume due today; completion acknowledgements record labor, downtime, asset choice and notes.
 - Shared Docker/Home Assistant app packaging; independent password-protected web UI, HA cold backup and health watchdog.
 
 The application uses plain HTTP by default. Restrict the HA port to a trusted test network. HA integration is intentionally not ingress-dependent; no production records until role permissions, TLS, backup restore drills, and real attachment storage have been verified.

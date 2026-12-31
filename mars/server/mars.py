@@ -15,7 +15,8 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 
 
 def json_text(value):
@@ -153,9 +154,78 @@ def validate_state(state):
     return state
 
 
+def configured_timezone():
+    name = os.getenv("MARS_TIME_ZONE") or os.getenv("TZ") or "America/Chicago"
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("MARS_TIME_ZONE must be a valid IANA timezone, e.g. America/Chicago.") from exc
+
+
+def task_held(record, settings):
+    if record.get("status") == "Completed":
+        return False
+    if str(record.get("status", "")).strip().lower() in {"on hold", "waiting"}:
+        return True
+    names = settings.get("priorityNames", [])
+    level = record.get("priority")
+    return (type(level) is int and isinstance(names, list) and 0 < level <= len(names)
+            and str(names[level - 1]).strip().lower() == "on hold")
+
+
+def missing_required_steps(record):
+    missing = []
+    for step in record.get("steps", []):
+        if not isinstance(step, dict):
+            continue
+        kind = step.get("type", "checkbox")
+        if step.get("required") is False or kind == "note":
+            continue
+        if kind == "attachment":
+            complete = bool(step.get("attachment"))
+        elif kind in {"checkbox", "assignPM", "startWO", "approval", "reassign", "location"}:
+            complete = bool(step.get("done"))
+        else:
+            complete = isinstance(step.get("value"), str) and bool(step["value"].strip())
+        if not complete:
+            missing.append(str(step.get("text", "Instruction")))
+    return missing
+
+
+def validate_completion(record, assets, previous=None):
+    completion = record.get("completion")
+    if not isinstance(completion, dict):
+        raise InvalidState("Complete the work order acknowledgement before closing it.")
+    number(completion.get("laborMinutes"), "labor minutes", integer=True)
+    downtime = completion.get("unplannedDowntime")
+    if type(downtime) is not bool:
+        raise InvalidState("Confirm whether there was unplanned downtime.")
+    minutes = number(completion.get("downtimeMinutes"), "downtime minutes", integer=True)
+    if (downtime and (minutes <= 0 or record.get("assetId") is None)) or (not downtime and minutes != 0):
+        raise InvalidState("Unplanned downtime requires an asset and a positive duration.")
+    decision = completion.get("assetDecision")
+    asset_id = record.get("assetId")
+    if completion.get("assetId") != asset_id or decision != ("linked" if asset_id is not None else "none"):
+        raise InvalidState("Confirm the work order's asset association.")
+    if asset_id is not None and (previous is None or previous.get("assetId") != asset_id) and assets[asset_id].get("loc") != record.get("loc"):
+        raise InvalidState("Select an asset in the work order's building.")
+    if not isinstance(completion.get("notes"), str) or len(completion["notes"]) > 20000:
+        raise InvalidState("Completion notes must be text (up to 20,000 characters).")
+    if type(completion.get("acknowledgedIncomplete")) is not bool:
+        raise InvalidState("Confirm the instruction acknowledgement.")
+    missing = missing_required_steps(record)
+    if missing and not completion["acknowledgedIncomplete"]:
+        raise InvalidState("Acknowledge any incomplete required instructions.")
+    completion["skippedRequiredSteps"] = missing
+    if not isinstance(completion.get("acknowledgedAt"), str) or not completion["acknowledgedAt"]:
+        raise InvalidState("Completion acknowledgement date is required.")
+
+
 class Store:
     """Versioned record documents; intermediate bridge to record-level domain APIs."""
-    def __init__(self, path, demo=False):
+    def __init__(self, path, demo=False, today_fn=None):
+        self.zone = configured_timezone()
+        self.today = today_fn or (lambda: datetime.now(self.zone).date())
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
@@ -168,7 +238,10 @@ class Store:
                 db.execute(f"CREATE TABLE IF NOT EXISTS {table} (id INTEGER PRIMARY KEY, ordinal INTEGER NOT NULL, payload TEXT NOT NULL)")
             row = db.execute("SELECT schema_version FROM meta WHERE id=1").fetchone()
             if row is None:
-                initial = validate_state(demo_state() if demo else empty_state())
+                initial = validate_state(demo_state(self.today()) if demo else empty_state())
+                for record in initial["tasks"]:
+                    if task_held(record, initial["settings"]):
+                        record["due"] = ""
                 db.execute("INSERT INTO meta VALUES (1,1,0,?)", (json_text(initial["settings"]),))
                 for key, table in COLLECTIONS.items():
                     db.executemany(f"INSERT INTO {table}(id,ordinal,payload) VALUES(?,?,?)", [(record["id"], n, json_text(record)) for n, record in enumerate(initial[key])])
@@ -188,9 +261,15 @@ class Store:
             out = {"settings": json.loads(settings)}
             for key, table in COLLECTIONS.items():
                 out[key] = [json.loads(row[0]) for row in db.execute(f"SELECT payload FROM {table} ORDER BY ordinal,id")]
-            return {"revision": rev, "state": out}
+            today = self.today().isoformat()
+            # Held work has a virtual due date of today; never persist daily
+            # date churn or generate history events simply because time passed.
+            for record in out["tasks"]:
+                if task_held(record, out["settings"]):
+                    record["due"] = today
+            return {"revision": rev, "state": out, "today": today, "timeZone": self.zone.key}
 
-    def replace(self, expected, state):
+    def replace(self, expected, state, *, details=False):
         if type(expected) is not int or expected < 0:
             raise InvalidState("A valid revision is required.")
         state = validate_state(state)
@@ -199,6 +278,24 @@ class Store:
             rev, old_settings = db.execute("SELECT revision,settings FROM meta WHERE id=1").fetchone()
             if expected != rev:
                 raise Conflict(rev)
+            today = self.today().isoformat()
+            old_config = json.loads(old_settings)
+            old_tasks = {rid: json.loads(payload) for rid, payload in db.execute("SELECT id,payload FROM work_orders")}
+            assets = {a["id"]: a for a in state["assets"]}
+            corrections = []
+            for record in state["tasks"]:
+                previous = old_tasks.get(record["id"])
+                held = task_held(record, state["settings"])
+                was_held = previous is not None and task_held(previous, old_config)
+                if record.get("status") == "Completed" and (previous is None or previous.get("status") != "Completed"):
+                    validate_completion(record, assets, previous)
+                effective_due = today if held or was_held else record.get("due")
+                if effective_due != record.get("due"):
+                    corrections.append({"id": record["id"], "due": effective_due})
+                if held:
+                    record["due"] = ""
+                elif was_held:
+                    record["due"] = today
             changed = False
             new_settings = json_text(state["settings"])
             if old_settings != new_settings:
@@ -221,7 +318,7 @@ class Store:
             if changed:
                 rev += 1
                 db.execute("UPDATE meta SET revision=?,settings=? WHERE id=1", (rev, new_settings))
-            return rev
+            return {"revision": rev, "today": today, "dueChanges": corrections} if details else rev
 
     @staticmethod
     def history(db, revision, entity, record_id, operation, before, after):
@@ -299,7 +396,7 @@ LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.10.1"
+    server_version = "MARS/0.11.0"
     timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
@@ -450,8 +547,8 @@ class Handler(BaseHTTPRequestHandler):
             packet = json.loads(self.request_body(MAX_BYTES))
             if not isinstance(packet, dict) or set(packet) != {"revision", "state"}:
                 raise InvalidState("Revision and state required.")
-            rev = self.server.store.replace(packet["revision"], packet["state"])
-            return self.reply(200, {"revision": rev})
+            result = self.server.store.replace(packet["revision"], packet["state"], details=True)
+            return self.reply(200, result)
         except Conflict as ex:
             return self.reply(409, {"error": str(ex), "revision": ex.revision})
         except (InvalidState, ValueError, UnicodeError, RecursionError) as ex:

@@ -1,6 +1,6 @@
 name: MARS CMMS
 description: Local maintenance, assets, scheduling, inventory and purchase requests
-version: "0.10.1"
+version: "0.11.0"
 slug: mars
 url: https://github.com/hubertpi/MARS-CMMS
 arch:
@@ -24,7 +24,9 @@ options:
   admin_password: ""
   allowed_hosts: "localhost,127.0.0.1,homeassistant.local"
   demo_data: true
+  time_zone: "America/Chicago"
 schema:
   admin_password: password
   allowed_hosts: str
   demo_data: bool
+  time_zone: str

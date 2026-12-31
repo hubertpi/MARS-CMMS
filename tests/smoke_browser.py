@@ -6,7 +6,7 @@ from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import WebDriverWait, Select
 
 base = os.getenv("MARS_SMOKE_URL", "http://127.0.0.1:8787")
 options = Options()
@@ -31,4 +31,89 @@ with webdriver.Chrome(service=service, options=options) as browser:
     result = browser.execute_async_script(
         "const done=arguments[0]; fetch('/api/v1/state').then(r=>done(r.status)).catch(()=>done(0));")
     assert result == 200, f"Browser API returned {result}"
+
+    def read_packet():
+        return browser.execute_async_script(
+            "const done=arguments[0]; fetch('/api/v1/state').then(r=>r.json()).then(done).catch(()=>done(null));")
+
+    def task_is(predicate):
+        packet = read_packet()
+        task = next((t for t in packet.get("state", {}).get("tasks", []) if t["id"] == 107), None)
+        return task if task and predicate(task, packet) else False
+
+    def saved():
+        wait.until(lambda d: d.find_element(By.ID, "syncStatus").get_attribute("class").find("sync-ok") >= 0)
+
+    def choose(id, value):
+        Select(wait.until(lambda d: d.find_element(By.ID, id))).select_by_value(value)
+
+    def fill(name, value):
+        element = wait.until(lambda d: d.find_element(By.NAME, name))
+        element.clear()
+        element.send_keys(str(value))
+
+    def complete_dialog():
+        return wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".modal form#modalForm"))
+
+    # General facilities work must have only one building label.
+    row = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, 'tr[data-action="task:107"]'))
+    assert row.find_elements(By.CSS_SELECTOR, "td.task-cell")[1].text == "Building 2"
+    machine_row = browser.find_element(By.CSS_SELECTOR, 'tr[data-action="task:104"]')
+    assert "Shop Crane 01" in machine_row.find_elements(By.CSS_SELECTOR, "td.task-cell")[1].text
+    assert "Building 2" in machine_row.find_elements(By.CSS_SELECTOR, "td.task-cell")[1].text
+    row.find_elements(By.CSS_SELECTOR, "td.task-cell")[0].click()
+    choose("taskPriority", "7")
+    saved()
+    assert wait.until(lambda d: d.find_element(By.CSS_SELECTOR, 'td[data-task-due="107"]')).text == ""
+    assert browser.find_elements(By.CSS_SELECTOR, ".drawer .held-date")
+    assert task_is(lambda t,p: t["priority"] == 7 and t["due"] == p["today"])
+
+    choose("taskPriority", "5")
+    saved()
+    assert task_is(lambda t,p: t["priority"] == 5 and t["due"] == p["today"])
+    assert "Today" in browser.find_element(By.CSS_SELECTOR, 'td[data-task-due="107"]').text
+
+    choose("taskStatus", "On hold")
+    saved()
+    assert browser.find_element(By.CSS_SELECTOR, 'td[data-task-due="107"]').text == ""
+    choose("taskStatus", "In progress")
+    saved()
+    assert task_is(lambda t,p: t["status"] == "In progress" and t["due"] == p["today"])
+
+    # Selecting Completed must open the dialog, not close the work order immediately.
+    choose("taskStatus", "Completed")
+    complete_dialog()
+    assert task_is(lambda t,p: t["status"] == "In progress")
+    browser.find_element(By.CSS_SELECTOR, '.modal [data-action="closeModal"]').click()
+    assert task_is(lambda t,p: t["status"] == "In progress")
+
+    # Explicit no-asset / zero labor is a valid acknowledgement.
+    browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="completeTask"]').click()
+    complete_dialog()
+    fill("laborMinutes", 0)
+    choose("completionDowntime", "no")
+    choose("completionAssetDecision", "none")
+    fill("completionNotes", "Browser regression test only")
+    browser.find_element(By.CSS_SELECTOR, ".modal button[type=submit]").click()
+    saved()
+    assert task_is(lambda t,p: t["status"] == "Completed" and t["completion"]["laborMinutes"] == 0
+                   and t["completion"]["assetDecision"] == "none")
+    assert "Completion record" in browser.find_element(By.CSS_SELECTOR, ".drawer").text
+
+    # Reopen, then select an actual demo asset and track unplanned downtime.
+    browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="reopenTask"]').click()
+    saved()
+    assert task_is(lambda t,p: t["status"] == "Open" and len(t["completionHistory"]) == 1)
+    browser.find_element(By.CSS_SELECTOR, '.drawer [data-action="completeTask"]').click()
+    complete_dialog()
+    fill("laborMinutes", 20)
+    choose("completionDowntime", "yes")
+    fill("downMinutes", 10)
+    browser.find_element(By.CSS_SELECTOR, ".modal .asset-picker-toggle").click()
+    browser.find_element(By.CSS_SELECTOR, '.modal [data-action="assetPick:asset:204"]').click()
+    browser.find_element(By.CSS_SELECTOR, ".modal button[type=submit]").click()
+    saved()
+    assert task_is(lambda t,p: t["status"] == "Completed" and t["assetId"] == 204
+                   and t["completion"]["laborMinutes"] == 20 and t["completion"]["downtimeMinutes"] == 10)
+    print("Real browser hold, release, completion, reopen and building label tests passed.")
 print("Real browser login and authenticated UI smoke test passed.")
