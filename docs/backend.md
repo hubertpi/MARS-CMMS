@@ -1,4 +1,4 @@
-# v0.9 development backend
+# v0.10 development backend
 
 ## Why SQLite first?
 
@@ -15,7 +15,7 @@ The UI serializes writes into one queue, reports pending/error/confirmed state, 
 
 ## Data and security limits
 
-This is a development preview for a trusted local machine. The bundled Docker Compose publishes only on `127.0.0.1`. Do not open to LAN/internet until real role enforcement and TLS are in place. The server uses a single administrator gate; UI roles remain previews. Admin can change any record through the bridge. Revision history is not a validated AS9100 audit system, nor is it immutable against a filesystem administrator. Record-level domain services, immutable stock events, individual user attribution, scoped authorization, attachment storage, server scheduler, meter integration and purchase-email acknowledgement remain to be implemented and validated. Small prototype attachments and brand logos still use JSON-embedded data URLs; they are not the proposed durable file architecture. Backup the database with the online backup command rather than copying the live database while SQLite WAL may have uncheckpointed data. Backups exclude active sessions. Restore only with service stopped after backing up the current database, and use a separate tested path first.
+This is a development preview for a trusted local machine. The bundled Docker Compose publishes only on `127.0.0.1`. The Home Assistant experimental app exposes a separate direct HTTP port for trusted test clients; do not forward this port or use actual company records. Production LAN access needs real role enforcement and TLS. The server uses a single administrator gate; UI roles remain previews. Admin can change any record through the bridge. Revision history is not a validated AS9100 audit system, nor is it immutable against a filesystem administrator. Record-level domain services, immutable stock events, individual user attribution, scoped authorization, attachment storage, server scheduler, meter integration and purchase-email acknowledgement remain to be implemented and validated. Small prototype attachments and brand logos still use JSON-embedded data URLs; they are not the proposed durable file architecture. Backup the database with the online backup command rather than copying the live database while SQLite WAL may have uncheckpointed data. Backups exclude active sessions. Restore only with service stopped after backing up the current database, and use a separate tested path first.
 
 ## Configuration
 
@@ -27,6 +27,10 @@ This is a development preview for a trusted local machine. The bundled Docker Co
 - `MARS_SECURE_COOKIE=1` for a properly configured HTTPS reverse proxy; the bundled server itself does not terminate TLS
 - `--dev-no-auth` explicit loopback-only development escape hatch
 
+## Shared deployment
+
+The `mars/` folder is the canonical build context for both Docker Compose and Home Assistant Supervisor. The container bootstrap reads HA options only when `MARS_DEPLOYMENT=home-assistant`, creates the dedicated `/data/mars` directory, drops root privileges before serving, and never writes to options.json. Standalone deployment retains the original `/data/mars.sqlite3` path for existing Docker volumes. HA's cold backup includes the database directory, and the HTTP watchdog checks a data-free health endpoint. The two deployments use identical database schemas and source code. A stopped-service restore drill remains to be performed on a real HA installation.
+
 ## Validation status
 
-Python tests cover persistence, revision conflict, invalid inventory/purchase transactions, record retention, custom field isolation, backup, sessions, and password throttling. JavaScript VM checks exercise static rendering, shared load, browser-local preference changes, serialized saves, and retained local edits after conflict. Docker and actual listening HTTP/browser integration still require a host permitting socket binding; this development environment denied localhost binds.
+Python tests cover persistence, revision conflict, invalid inventory/purchase transactions, record retention, custom field isolation, backup, sessions, and password throttling. JavaScript VM checks exercise static rendering, shared load, browser-local preference changes, serialized saves, and retained local edits after conflict. v0.10 includes deployment/host validation and byte-stream HTTP handler tests for health, login, session, revision updates, cross-origin rejection, stale changes and logout. Docker and actual listening HTTP/browser integration still require a host permitting socket binding; this development environment denied localhost binds.

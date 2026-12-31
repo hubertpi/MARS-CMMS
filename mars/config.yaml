@@ -1,0 +1,30 @@
+name: MARS CMMS
+description: Local maintenance, assets, scheduling, inventory and purchase requests
+version: "0.10.0"
+slug: mars
+url: https://github.com/hubertpi/MARS-CMMS
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: manual
+init: true
+timeout: 30
+backup: cold
+environment:
+  MARS_DEPLOYMENT: home-assistant
+ports:
+  8787/tcp: 8787
+ports_description:
+  8787/tcp: MARS web interface (trusted local test network)
+webui: "http://[HOST]:[PORT:8787]/"
+watchdog: "http://[HOST]:[PORT:8787]/healthz"
+options:
+  admin_password: ""
+  allowed_hosts: "localhost,127.0.0.1,homeassistant.local"
+  demo_data: true
+schema:
+  admin_password: password
+  allowed_hosts: str
+  demo_data: bool

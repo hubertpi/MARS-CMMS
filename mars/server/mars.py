@@ -1,4 +1,4 @@
-"""MARS v0.9 local development server (Python standard library + SQLite)."""
+"""MARS local development server (Python standard library + SQLite)."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import signal
 import sqlite3
 import threading
 import time
@@ -25,7 +26,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.9.0-dev"
+VERSION = "0.10.0"
 
 
 def json_text(value):
@@ -298,7 +299,8 @@ LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.9"
+    server_version = "MARS/0.10"
+    timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -382,11 +384,13 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
-        if not self.allowed_host():
-            return self.reject(400, "Unrecognized host. Configure MARS_ALLOWED_HOSTS for an intentional local deployment.")
         path = urlsplit(self.path).path
+        # Supervisor watchdog uses the container's current IP as Host. The
+        # public health endpoint never returns private data or session info.
         if path == "/healthz":
             return self.reply(200, {"status": "ok", "version": VERSION})
+        if not self.allowed_host():
+            return self.reject(400, "Unrecognized host. Configure allowed_hosts (Home Assistant) or MARS_ALLOWED_HOSTS (Docker).")
         if path == "/login":
             return self.redirect("/") if self.authorized() else self.login_page()
         if path == "/styles.css":
@@ -450,7 +454,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", default=os.getenv("MARS_DATA_DIR", str(ROOT / "data")))
+    parser.add_argument("--data-dir", default=os.getenv("MARS_DATA_DIR", str(ROOT.parent / "data")))
     parser.add_argument("--host", default=os.getenv("MARS_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("MARS_PORT", "8787")))
     parser.add_argument("--demo", action="store_true", default=os.getenv("MARS_DEMO_DATA", "0") == "1")
@@ -479,6 +483,12 @@ def main(argv=None):
     server.allowed_hosts = {v.strip().lower() for v in os.getenv("MARS_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if v.strip()}
     server.secure_cookie = os.getenv("MARS_SECURE_COOKIE", "0") == "1"
     print(f"MARS {VERSION} listening on {args.host}:{args.port}. Database: {db_path}", flush=True)
+    # Stop accepting requests before a container stop/HA cold backup.
+    # shutdown() must run outside the serve_forever thread.
+    server.daemon_threads = False
+    def stop_server(signum, frame):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, stop_server)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

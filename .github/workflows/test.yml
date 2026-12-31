@@ -1,0 +1,44 @@
+name: MARS development tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit and HTTP handler tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Check JavaScript
+        run: node --check mars/web/app.js
+      - name: Build shared image
+        run: docker build -t mars-test:ci mars
+      - name: Standalone Docker smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MARS_SMOKE_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"
+          trap 'docker logs mars-ci || true; docker rm -f mars-ci || true; docker volume rm mars-ci-data || true' EXIT
+          docker volume create mars-ci-data
+          docker run -d --name mars-ci --init -p 127.0.0.1:8787:8787 -v mars-ci-data:/data -e MARS_ADMIN_PASSWORD="$MARS_SMOKE_PASSWORD" -e MARS_DEMO_DATA=1 mars-test:ci
+          python3 tests/smoke_http.py
+          docker restart mars-ci
+          python3 tests/smoke_http.py --verify-persisted
+      - name: Home Assistant options and data-layout smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MARS_SMOKE_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')"
+          trap 'docker logs mars-ha-ci || true; docker rm -f mars-ha-ci || true; docker volume rm mars-ha-ci-data || true' EXIT
+          docker volume create mars-ha-ci-data
+          docker run --rm -v mars-ha-ci-data:/data -e MARS_SMOKE_PASSWORD --entrypoint python mars-test:ci -c 'import json,os; from pathlib import Path; p=Path("/data/options.json"); p.write_text(json.dumps(dict(admin_password=os.environ["MARS_SMOKE_PASSWORD"],allowed_hosts="127.0.0.1",demo_data=True))); p.chmod(0o600)'
+          docker run -d --name mars-ha-ci --init -p 127.0.0.1:8787:8787 -v mars-ha-ci-data:/data -e MARS_DEPLOYMENT=home-assistant mars-test:ci
+          python3 tests/smoke_http.py
+          docker exec mars-ha-ci python -c 'from pathlib import Path; p=Path("/data/mars/mars.sqlite3"); assert p.is_file() and p.stat().st_uid==10001; assert Path("/data/options.json").stat().st_uid==0'
+          docker restart mars-ha-ci
+          python3 tests/smoke_http.py --verify-persisted
