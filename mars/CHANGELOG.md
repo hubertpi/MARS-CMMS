@@ -1,4 +1,10 @@
 # Changelog
+
+## 0.12.1 — application identity
+
+- Original MARS app icon, Home Assistant store icon and detail-page logo, browser favicon, Apple touch icon, login branding, and default sidebar brand.
+- Company logo and name remain independently configurable; no database changes.
+
 ## 0.12.0 — reliability and maintenance reporting
 
 - On-demand global and per-asset reliability, labor, completion, workload, inventory and purchase-request statistics derived from SQLite-backed records.

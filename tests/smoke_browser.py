@@ -22,12 +22,14 @@ with webdriver.Chrome(service=service, options=options) as browser:
     browser.get(base + "/")
     wait = WebDriverWait(browser, 15)
     password = wait.until(lambda d: d.find_element(By.NAME, "password"))
+    assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.login-brand img\')?.naturalWidth === 192"))
     password.send_keys(os.environ["MARS_SMOKE_PASSWORD"])
     browser.find_element(By.CSS_SELECTOR, "form button[type=submit]").click()
     wait.until(lambda d: d.execute_script(
         "return document.querySelector('meta[name=mars-runtime]')?.content === 'server'"))
     wait.until(lambda d: d.find_element(By.CSS_SELECTOR, ".topbar"))
     assert browser.current_url.rstrip("/") == base.rstrip("/")
+    assert wait.until(lambda d: d.execute_script("return document.querySelector(\'.mars-app-icon\')?.naturalWidth === 192"))
     result = browser.execute_async_script(
         "const done=arguments[0]; fetch('/api/v1/state').then(r=>done(r.status)).catch(()=>done(0));")
     assert result == 200, f"Browser API returned {result}"
