@@ -186,3 +186,10 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border-color:var(--
 .completion-check{display:flex;align-items:center;gap:8px;margin-top:8px;}
 .completion-notes{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;}
 .completion-form [hidden]{display:none!important;}
+
+/* Keep headers and confirmation buttons outside the modal's scrollable form. */
+.modal{display:flex;flex-direction:column;max-height:90vh;max-height:90dvh;overflow:hidden;}
+.modal-head,.modal-foot{position:static;flex:0 0 auto;}
+.modal>form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;}
+.modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scroll-padding:14px;}
+.modal-body input,.modal-body select,.modal-body textarea,.asset-picker-toggle{scroll-margin-block:12px;}

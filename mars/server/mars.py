@@ -27,7 +27,7 @@ COLLECTIONS = {"assets": "assets", "tasks": "work_orders", "pms": "scheduled_tas
 BROWSER_PREFS = {"theme", "role", "showOverview", "sidebarCollapsed", "sortPreferences", "hiddenColumns", "compact"}
 MAX_BYTES = 32 * 1024 * 1024
 SESSION_SECONDS = 12 * 60 * 60
-VERSION = "0.11.0"
+VERSION = "0.11.1"
 
 
 def json_text(value):
@@ -396,7 +396,7 @@ LOGIN_PAGE = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MARS/0.11.0"
+    server_version = "MARS/0.11.1"
     timeout = 15
     def security_headers(self):
         self.send_header("Cache-Control", "no-store")

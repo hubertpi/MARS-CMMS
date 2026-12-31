@@ -2,7 +2,7 @@
 
 A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.11.0 — experimental, persistent development preview, not yet production-ready.**
+**Status: v0.11.1 — experimental, persistent development preview, not yet production-ready.**
 
 ## Run on a test PC
 

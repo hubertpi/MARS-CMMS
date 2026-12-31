@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 — completion dialog layout
+
+- Keep modal confirmation buttons outside the scrollable body, so compact browser windows can reach and select assets.
+
 ## 0.11.0 — work order completion and hold behavior
 
 - On-hold work has no visible due date or overdue warning; release assigns the operational date.
