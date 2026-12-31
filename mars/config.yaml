@@ -1,6 +1,6 @@
 name: MARS CMMS
 description: Local maintenance, assets, scheduling, inventory and purchase requests
-version: "0.12.1"
+version: "0.13.0"
 slug: mars
 url: https://github.com/hubertpi/MARS-CMMS
 arch:
@@ -12,6 +12,11 @@ boot: manual
 init: true
 timeout: 30
 backup: cold
+ingress: true
+ingress_port: 8099
+panel_admin: true
+panel_icon: mdi:cog
+panel_title: MARS
 environment:
   MARS_DEPLOYMENT: home-assistant
 ports:

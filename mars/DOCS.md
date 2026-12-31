@@ -9,9 +9,13 @@
    - **time_zone**: operational timezone (default America/Chicago); used for work order due dates and completions.
    - **demo_data**: leave enabled for fictional records; set to false *before first startup* for a blank test workspace. Changing it afterwards does not reset existing records.
 3. Save the configuration, then start the app.
-4. Select **Open Web UI**, or browse to `http://<HA-IP>:8787/` from your test computer. If port 8787 conflicts, choose another external port in the app Network configuration; the internal port remains 8787.
+4. Select **Open Web UI**, or enable **Show in sidebar** and select MARS in Home Assistant. Sign in with your MARS password when prompted. Direct LAN browser access is still available at `http://<HA-IP>:8787/`. If port 8787 conflicts, choose another external port in the app Network configuration; the internal port remains 8787.
 
-MARS requires its own password and does not use HA ingress. A separate web address allows non-HA browser clients. If you receive an unrecognized host error, add the exact name/IP in your browser address bar to `allowed_hosts`, save and restart. Password changes invalidate prior sessions on restart.
+## Remote access via HA Link (Nabu Casa)
+
+Open your existing Home Assistant Link HTTPS address, sign in to Home Assistant as an administrator, then select the MARS sidebar panel or open the app's Web UI. Sign in to MARS separately. The private Ingress listener (8099) only accepts Home Assistant Supervisor requests; it is not published to the LAN and must not be port-forwarded. No Nabu Casa hostname needs to be added to MARS's `allowed_hosts` list. Use the HA panel, rather than adding `:8787` to the remote URL. If the HA session expires, reopen the panel after signing back into Home Assistant.
+
+Direct access does not require a Home Assistant account. If it reports an unrecognized host, add the exact name/IP from the browser address bar to `allowed_hosts`, save and restart. Password changes invalidate prior MARS sessions on restart. LAN and Ingress sessions are separate; their work records are shared.
 
 ## Data, backups and upgrades
 
@@ -19,6 +23,6 @@ The SQLite database is in the app's private `/data/mars/` directory, independent
 
 ## Development limitations
 
-The current preview uses an administrator gate, not individual accounts or genuine role permissions. It serves HTTP directly. Limit it to trusted test clients, do not forward the port or expose it publicly, and do not enter actual company records. Image files, automated scheduling, purchase email links, role authorization and TLS deployment still require further work. Home Assistant ingress is intentionally disabled.
+The current preview uses an administrator gate, not individual accounts or genuine role permissions. Restrict direct HTTP access to trusted test clients, never forward the port publicly, and use fictional records for testing through Ingress. Image files, automated scheduling, purchase email links, role authorization and production deployment validation still require further work. Ingress is admin-only in HA while MARS account management is being developed.
 
 For a private Git repository, copy the **mars** folder into your Supervisor local app/add-on directory using a trusted local checkout. No GitHub token should be committed to configuration or put into a URL.

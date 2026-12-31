@@ -2,7 +2,7 @@
 
 A self-hosted, customizable computerized maintenance management system (CMMS) for manufacturing, facilities, and janitorial operations. MARS prioritizes local operation, practical workflows, and configurable screens.
 
-**Status: v0.12.1 — experimental, persistent development preview, not yet production-ready.**
+**Status: v0.13.0 — experimental, persistent development preview, not yet production-ready.**
 
 ## Run on a test PC
 
@@ -14,7 +14,7 @@ On a Home Assistant test system that supports apps/add-ons, add this repository 
 https://github.com/hubertpi/MARS-CMMS
 ```
 
-Install **MARS CMMS**, set `admin_password` (12+ characters) and add the HA machine's actual LAN IP or hostname to `allowed_hosts` in the Configuration tab, then start it. Use **Open Web UI** or browse to `http://<HA-IP>:8787/`. Keep the demo-data option enabled for testing. The database is stored inside the private app data directory, included in HA cold backups. More details: [app documentation](mars/DOCS.md).
+Install **MARS CMMS**, set `admin_password` (12+ characters), and add the HA machine's actual LAN IP or hostname to `allowed_hosts` if using direct LAN access. Start the app. Use **Open Web UI** or enable **Show in sidebar** for Home Assistant Ingress; it also works through the HA Link (Nabu Casa) remote HTTPS address. Home Assistant administrator access and the separate MARS password are required. Direct browser access remains available at `http://<HA-IP>:8787/`. Keep demo data enabled for testing. The database is stored inside the private app data directory, included in HA cold backups. More details: [app documentation](mars/DOCS.md).
 
 A private repository cannot be cloned anonymously by Supervisor. In that case, copy the `mars/` directory from an authenticated local checkout to the Supervisor local app directory and install it under Local apps. Do not put GitHub credentials in a repository URL.
 
@@ -48,7 +48,7 @@ python3 -m http.server 8787 --bind 127.0.0.1 --directory mars/web
 
 The static UI uses the original browser-local demo storage and never silently imports it into the shared database.
 
-## What works in v0.12
+## What works in v0.13
 
 - Reports: date/building filters, per-asset logged downtime, labor, on-time completion, estimated uptime/availability/MTBF with optional operating-hours settings, work breakdown and estimated inventory/purchase values. Measurements are persisted, aggregates are calculated when viewed.
 
@@ -58,9 +58,9 @@ The static UI uses the original browser-local demo storage and never silently im
 - Browser-local preferences, visible save status, safe retry/refresh/export of unsaved edits after errors.
 - SQLite online backup, including transactionally committed data.
 - On-hold tasks have blank due dates and resume due today; completion acknowledgements record labor, downtime, asset choice and notes.
-- Shared Docker/Home Assistant app packaging; independent password-protected web UI, HA cold backup and health watchdog.
+- Shared Docker/Home Assistant app packaging; independent password-protected web UI, HA Ingress for local and HA Link remote access, HA cold backup and health watchdog.
 
-The application uses plain HTTP by default. Restrict the HA port to a trusted test network. HA integration is intentionally not ingress-dependent; no production records until role permissions, TLS, backup restore drills, and real attachment storage have been verified.
+The direct application port uses plain HTTP by default. Restrict it to a trusted test network and never forward it publicly. HA Ingress and the direct LAN listener share the same database; the Ingress port is private and only accepts Supervisor connections. No production records until role permissions, backup restore drills, and real attachment storage have been verified.
 
 See [requirements and roadmap](docs/requirements.md), [backend design and deployment limitations](docs/backend.md), and [prototype changelog](docs/prototype-changelog.md).
 

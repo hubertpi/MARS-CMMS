@@ -12,6 +12,7 @@ import urllib.request
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://127.0.0.1:8787")
 parser.add_argument("--verify-persisted", action="store_true")
+parser.add_argument("--verify-ingress-save", action="store_true")
 args = parser.parse_args()
 base = args.url.rstrip("/")
 client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -23,7 +24,7 @@ def request(path, method="GET", body=None, headers=None):
 for n in range(45):
     try:
         with request("/healthz") as response:
-            assert json.load(response)["version"] == "0.12.1"
+            assert json.load(response)["version"] == "0.13.0"
         break
     except (OSError, urllib.error.URLError):
         if n == 44:
@@ -57,6 +58,10 @@ expected = "Container persistence test"
 if args.verify_persisted:
     assert packet["state"]["settings"]["company"] == expected
     assert packet["revision"] > 0
+    if args.verify_ingress_save:
+        task = next(t for t in packet["state"]["tasks"] if t["id"] == 107)
+        assert task["status"] == "Completed" and task["completion"]["downtimeMinutes"] == 10
+        assert task["assetId"] == 204
 else:
     packet["state"]["settings"]["company"] = expected
     with request("/api/v1/state", "PUT", json.dumps({"revision": packet["revision"], "state": packet["state"]}).encode(),
